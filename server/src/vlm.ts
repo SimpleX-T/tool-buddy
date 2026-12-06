@@ -11,6 +11,95 @@ import { stripDataUrlPrefix } from './storage';
 
 const VALID_ACTIONS = new Set<ToolAction>(['placed', 'picked_up', 'in_use', 'spotted']);
 
+export const HF_FALLBACK_VISION_MODELS = [
+  'Qwen/Qwen3.8-27B',
+  'google/gemma-4-26B-A4B-it',
+  'zai-org/GLM-5.3-Flash',
+  'Qwen/Qwen3.5-9B',
+  'google/gemma-3-27b-it',
+];
+
+let cachedHfModels: { fetchedAt: number; models: Array<{ id: string; providerCount: number }> } | null = null;
+
+export async function listLiveHfVisionModels(): Promise<Array<{ id: string; providerCount: number }>> {
+  if (cachedHfModels && Date.now() - cachedHfModels.fetchedAt < 10 * 60 * 1000) {
+    return cachedHfModels.models;
+  }
+  try {
+    const res = await fetch('https://router.huggingface.co/v1/models');
+    if (!res.ok) throw new Error('HF models fetch failed');
+    const data = (await res.json()) as {
+      data?: Array<{
+        id?: string;
+        architecture?: { input_modalities?: string[] };
+        providers?: unknown[];
+      }>;
+    };
+    const models = (data.data ?? [])
+      .filter((m) => Array.isArray(m.architecture?.input_modalities) && m.architecture!.input_modalities!.includes('image'))
+      .map((m) => ({
+        id: String(m.id ?? ''),
+        providerCount: Array.isArray(m.providers) ? m.providers.length : 1,
+      }))
+      .filter((m) => m.id.length > 0)
+      .sort((a, b) => b.providerCount - a.providerCount)
+      .slice(0, 16);
+
+    if (models.length > 0) {
+      cachedHfModels = { fetchedAt: Date.now(), models };
+      return models;
+    }
+  } catch {
+    // fall back to static list
+  }
+  return HF_FALLBACK_VISION_MODELS.map((id) => ({ id, providerCount: 4 }));
+}
+
+export async function callHfChatWithFallback(
+  hfToken: string,
+  preferredModel: string,
+  payload: Omit<Record<string, unknown>, 'model'>
+): Promise<{ content: string; modelUsed: string }> {
+  const candidates = [
+    preferredModel.trim(),
+    ...HF_FALLBACK_VISION_MODELS.filter((m) => m !== preferredModel.trim()),
+  ].filter(Boolean);
+
+  let lastError = 'Hugging Face request failed';
+
+  for (const model of candidates) {
+    const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${hfToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ...payload, model }),
+    });
+
+    if (res.ok) {
+      const data = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      return { content: data.choices?.[0]?.message?.content ?? '', modelUsed: model };
+    }
+
+    const errText = await res.text().catch(() => '');
+    lastError = `Hugging Face API error (${res.status}) for "${model}": ${errText.slice(0, 260)}`;
+
+    // Retry next live model only if this model isn't supported by enabled providers
+    if (res.status === 400 && errText.includes('model_not_supported')) {
+      continue;
+    }
+    if (res.status === 404 || res.status === 503) {
+      continue;
+    }
+    throw new Error(lastError);
+  }
+
+  throw new Error(lastError);
+}
+
 export interface VlmVisionInput {
   imageDataUrl: string;
   workspaceContext: string;
@@ -268,38 +357,21 @@ export async function analyzeWithHuggingFace(
     ? `Analyze this workshop frame. User note: ${input.userNote}`
     : 'Analyze this workshop camera frame and return JSON with all detected tools and where they are located.';
 
-  const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${hfToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: hfModel,
-      temperature: 0.2,
-      max_tokens: 900,
-      messages: [
-        { role: 'system', content: prompt },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: userText },
-            { type: 'image_url', image_url: { url: input.imageDataUrl } },
-          ],
-        },
-      ],
-    }),
+  const { content } = await callHfChatWithFallback(hfToken, hfModel, {
+    temperature: 0.2,
+    max_tokens: 900,
+    messages: [
+      { role: 'system', content: prompt },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: input.imageDataUrl } },
+        ],
+      },
+    ],
   });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Hugging Face API error (${res.status}): ${errText.slice(0, 300)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return parseVlmJsonResponse(data.choices?.[0]?.message?.content ?? '');
+  return parseVlmJsonResponse(content);
 }
 
 export async function analyzeWithOllama(
@@ -420,32 +492,15 @@ export async function analyzeWorkspaceScanWithHuggingFace(
     contentParts.push({ type: 'image_url', image_url: { url: frame.imageDataUrl } });
   }
 
-  const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${hfToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: hfModel,
-      temperature: 0.2,
-      max_tokens: 1200,
-      messages: [
-        { role: 'system', content: WORKSPACE_SCAN_SYSTEM_PROMPT },
-        { role: 'user', content: contentParts },
-      ],
-    }),
+  const { content } = await callHfChatWithFallback(hfToken, hfModel, {
+    temperature: 0.2,
+    max_tokens: 1200,
+    messages: [
+      { role: 'system', content: WORKSPACE_SCAN_SYSTEM_PROMPT },
+      { role: 'user', content: contentParts },
+    ],
   });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Hugging Face scan error (${res.status}): ${errText.slice(0, 300)}`);
-  }
-
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  return parseWorkspaceScanResponse(data.choices?.[0]?.message?.content ?? '');
+  return parseWorkspaceScanResponse(content);
 }
 
 export async function analyzeWorkspaceScanWithOllama(
@@ -517,38 +572,25 @@ export async function compareCheckpointsWithHuggingFace(
   toLabel: string
 ): Promise<VlmDiffOutput> {
   if (!hfToken) throw new Error('Hugging Face token is not configured.');
-  const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${hfToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: hfModel,
-      temperature: 0.2,
-      max_tokens: 700,
-      messages: [
-        { role: 'system', content: WORKSPACE_DIFF_SYSTEM_PROMPT },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: `Compare BEFORE ("${fromLabel}") vs AFTER ("${toLabel}") and return JSON diff summary + cleanup checklist.`,
-            },
-            { type: 'image_url', image_url: { url: fromDataUrl } },
-            { type: 'image_url', image_url: { url: toDataUrl } },
-          ],
-        },
-      ],
-    }),
+  const { content } = await callHfChatWithFallback(hfToken, hfModel, {
+    temperature: 0.2,
+    max_tokens: 700,
+    messages: [
+      { role: 'system', content: WORKSPACE_DIFF_SYSTEM_PROMPT },
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `Compare BEFORE ("${fromLabel}") vs AFTER ("${toLabel}") and return JSON diff summary + cleanup checklist.`,
+          },
+          { type: 'image_url', image_url: { url: fromDataUrl } },
+          { type: 'image_url', image_url: { url: toDataUrl } },
+        ],
+      },
+    ],
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`HF diff error (${res.status}): ${errText.slice(0, 260)}`);
-  }
-  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-  const parsed = extractJsonObject(data.choices?.[0]?.message?.content ?? '');
+  const parsed = extractJsonObject(content);
   return {
     summary:
       typeof parsed?.summary === 'string' && parsed.summary.trim()
@@ -604,9 +646,14 @@ export async function compareCheckpointsWithOllama(
   };
 }
 
-export async function testHuggingFaceConnection(hfToken: string): Promise<{
+export async function testHuggingFaceConnection(
+  hfToken: string,
+  hfModel?: string
+): Promise<{
   ok: boolean;
   user?: string;
+  modelVerified?: boolean;
+  warning?: string;
   error?: string;
 }> {
   if (!hfToken.trim()) {
@@ -620,7 +667,38 @@ export async function testHuggingFaceConnection(hfToken: string): Promise<{
       return { ok: false, error: `Token rejected (HTTP ${res.status}). Check your HF access token.` };
     }
     const info = (await res.json()) as { name?: string; fullname?: string };
-    return { ok: true, user: info.fullname || info.name || 'Authenticated' };
+    const user = info.fullname || info.name || 'Authenticated';
+
+    // Also test a tiny live chat completion on HF Inference Router so we know the model actually responds
+    if (hfModel?.trim()) {
+      const ping = await fetch('https://router.huggingface.co/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${hfToken.trim()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: hfModel.trim(),
+          max_tokens: 12,
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+        }),
+      });
+      if (!ping.ok) {
+        const errText = await ping.text().catch(() => '');
+        return {
+          ok: true,
+          user,
+          modelVerified: false,
+          warning: `Token valid for ${user}, but model "${hfModel}" returned HTTP ${ping.status}: ${errText.slice(
+            0,
+            180
+          )}`,
+        };
+      }
+      return { ok: true, user, modelVerified: true };
+    }
+
+    return { ok: true, user };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
   }

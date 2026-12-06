@@ -101,13 +101,14 @@ export function useMultiCamera() {
   const addNetworkCamera = useCallback((url: string, label: string) => {
     const cleanUrl = url.trim();
     if (!cleanUrl) return null;
+    const proxiedUrl = `/api/camera/proxy?url=${encodeURIComponent(cleanUrl)}`;
     const id = `net_${Date.now().toString(36)}`;
     const cam: ConnectedCamera = {
       id,
       kind: 'network',
-      label: label.trim() || `IP Cam ${cameras.length + 1}`,
+      label: label.trim() || `Phone Cam ${cameras.length + 1}`,
       angleNote: cleanUrl,
-      snapshotUrl: cleanUrl,
+      snapshotUrl: proxiedUrl,
       isLive: true,
     };
     setCameras((prev) => [...prev, cam]);
@@ -159,6 +160,43 @@ export function useMultiCamera() {
     };
   }, [refreshDevices]);
 
+  const capturePrimarySnapshot = useCallback(async (): Promise<string | null> => {
+    const cam = cameras[0];
+    if (!cam) return null;
+    if (cam.kind === 'photo' && cam.snapshotUrl) return cam.snapshotUrl;
+    if (cam.kind === 'webcam' && cam.stream) {
+      // Grab a fresh frame directly from the active MediaStream
+      const video = document.createElement('video');
+      video.srcObject = cam.stream;
+      video.muted = true;
+      video.playsInline = true;
+      try {
+        await video.play();
+        if (video.videoWidth === 0) {
+          await new Promise<void>((resolve) => {
+            video.onloadeddata = () => resolve();
+            setTimeout(resolve, 400);
+          });
+        }
+        const w = Math.min(960, video.videoWidth || 640);
+        const h = Math.round(((video.videoHeight || 360) / (video.videoWidth || 640)) * w);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(video, 0, 0, w, h);
+        return canvas.toDataURL('image/jpeg', 0.84);
+      } catch {
+        return null;
+      } finally {
+        video.pause();
+        video.srcObject = null;
+      }
+    }
+    return null;
+  }, [cameras]);
+
   return {
     availableDevices,
     cameras,
@@ -170,5 +208,6 @@ export function useMultiCamera() {
     renameCamera,
     disconnectCamera,
     disconnectAll,
+    capturePrimarySnapshot,
   };
 }

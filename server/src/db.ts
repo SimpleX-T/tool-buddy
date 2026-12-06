@@ -301,7 +301,7 @@ export class ToolBuddyDB {
     const defaults: Record<string, string> = {
       providerMode: process.env.HF_TOKEN ? 'hybrid' : 'local-trained',
       hfToken: process.env.HF_TOKEN ?? '',
-      hfModel: process.env.HF_MODEL ?? 'Qwen/Qwen2.5-VL-7B-Instruct',
+      hfModel: process.env.HF_MODEL ?? 'Qwen/Qwen3.8-27B',
       ollamaUrl: process.env.OLLAMA_URL ?? 'http://localhost:11434',
       ollamaModel: process.env.OLLAMA_MODEL ?? 'qwen2.5vl:3b',
       watchIntervalSec: '6',
@@ -318,6 +318,34 @@ export class ToolBuddyDB {
         'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT(key) DO NOTHING',
         [key, value]
       );
+    }
+
+    // Auto-migrate retired HF Router default models to active HF Router vision models
+    const currentModelRow = await this.driver.get(
+      "SELECT value FROM settings WHERE key = 'hfModel'"
+    );
+    const currentModel = currentModelRow ? String(currentModelRow.value) : '';
+    const RETIRED_DEFAULTS = new Set([
+      'Qwen/Qwen2.5-VL-7B-Instruct',
+      'Qwen/Qwen2.5-VL-72B-Instruct',
+      'meta-llama/Llama-3.2-11B-Vision-Instruct',
+    ]);
+    if (RETIRED_DEFAULTS.has(currentModel)) {
+      await this.driver.run(
+        "UPDATE settings SET value = $1 WHERE key = 'hfModel'",
+        ['Qwen/Qwen3.8-27B']
+      );
+    }
+    // If HF_TOKEN is set in env (e.g. Render prod) and mode is still untouched local-trained, upgrade to hybrid
+    if (process.env.HF_TOKEN) {
+      const modeRow = await this.driver.get(
+        "SELECT value FROM settings WHERE key = 'providerMode'"
+      );
+      if (modeRow && String(modeRow.value) === 'local-trained') {
+        await this.driver.run(
+          "UPDATE settings SET value = 'hybrid' WHERE key = 'providerMode'"
+        );
+      }
     }
   }
 
@@ -390,7 +418,7 @@ export class ToolBuddyDB {
       providerMode: ((await this.getSettingRaw('providerMode')) as ProviderMode) || 'hybrid',
       hfTokenSet: hfToken.trim().length > 0,
       hfTokenPreview: maskToken(hfToken),
-      hfModel: (await this.getSettingRaw('hfModel')) || 'Qwen/Qwen2.5-VL-7B-Instruct',
+      hfModel: (await this.getSettingRaw('hfModel')) || 'Qwen/Qwen3.8-27B',
       ollamaUrl: (await this.getSettingRaw('ollamaUrl')) || 'http://localhost:11434',
       ollamaModel: (await this.getSettingRaw('ollamaModel')) || 'qwen2.5vl:3b',
       watchIntervalSec: Number(await this.getSettingRaw('watchIntervalSec')) || 6,
@@ -403,8 +431,29 @@ export class ToolBuddyDB {
   }
 
   public async updateSettings(payload: SettingsUpdatePayload): Promise<PublicSettings> {
-    if (payload.providerMode !== undefined) await this.setSettingRaw('providerMode', payload.providerMode);
-    if (payload.hfToken !== undefined) await this.setSettingRaw('hfToken', payload.hfToken.trim());
+    const currentMode = (await this.getSettingRaw('providerMode')) as ProviderMode;
+    if (payload.hfToken !== undefined) {
+      await this.setSettingRaw('hfToken', payload.hfToken.trim());
+      // Auto-upgrade to hybrid if user just added an HF token while still in default local-trained mode
+      if (
+        payload.hfToken.trim().length > 0 &&
+        currentMode === 'local-trained' &&
+        (payload.providerMode === undefined || payload.providerMode === 'local-trained')
+      ) {
+        await this.setSettingRaw('providerMode', 'hybrid');
+      }
+    }
+    if (payload.providerMode !== undefined) {
+      // Only override if we didn't just auto-upgrade from untouched local-trained with a new token
+      const autoUpgraded =
+        payload.hfToken !== undefined &&
+        payload.hfToken.trim().length > 0 &&
+        currentMode === 'local-trained' &&
+        payload.providerMode === 'local-trained';
+      if (!autoUpgraded) {
+        await this.setSettingRaw('providerMode', payload.providerMode);
+      }
+    }
     if (payload.hfModel !== undefined) await this.setSettingRaw('hfModel', payload.hfModel.trim());
     if (payload.ollamaUrl !== undefined) {
       await this.setSettingRaw('ollamaUrl', payload.ollamaUrl.trim().replace(/\/+$/, ''));

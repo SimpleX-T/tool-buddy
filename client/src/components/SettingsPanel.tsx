@@ -22,9 +22,10 @@ interface SettingsPanelProps {
 }
 
 const HF_MODEL_PRESETS = [
-  'Qwen/Qwen2.5-VL-7B-Instruct',
-  'Qwen/Qwen2.5-VL-72B-Instruct',
-  'meta-llama/Llama-3.2-11B-Vision-Instruct',
+  'Qwen/Qwen3.8-27B',
+  'google/gemma-4-26B-A4B-it',
+  'zai-org/GLM-5.3-Flash',
+  'Qwen/Qwen3.5-9B',
   'google/gemma-3-27b-it',
 ];
 
@@ -89,6 +90,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   const [hfTesting, setHfTesting] = useState(false);
   const [hfTestResult, setHfTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [liveHfModels, setLiveHfModels] = useState<Array<{ id: string; providerCount: number }>>(
+    HF_MODEL_PRESETS.map((id) => ({ id, providerCount: 0 }))
+  );
+
+  useEffect(() => {
+    void api
+      .listHfVisionModels()
+      .then((res) => {
+        if (res.models?.length) setLiveHfModels(res.models.slice(0, 8));
+      })
+      .catch(() => {});
+  }, []);
 
   const [ollamaTesting, setOllamaTesting] = useState(false);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
@@ -139,8 +152,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setHfTesting(true);
     setHfTestResult(null);
     try {
-      const res = await api.testHf(hfTokenInput.trim() || undefined);
-      setHfTestResult({ ok: true, msg: `Connected to Hugging Face as ${res.user}` });
+      const res = await api.testHf(hfTokenInput.trim() || undefined, hfModel);
+      if (res.warning) {
+        setHfTestResult({ ok: false, msg: res.warning });
+      } else {
+        setHfTestResult({
+          ok: true,
+          msg: `Verified! Connected as ${res.user} and "${hfModel.split('/').pop()}" responded on HF Router.`,
+        });
+      }
     } catch (err) {
       setHfTestResult({ ok: false, msg: err instanceof Error ? err.message : 'Connection failed' });
     } finally {
@@ -321,14 +341,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs font-mono focus:outline-none"
             />
             <div className="flex flex-wrap gap-1.5 mt-2">
-              {HF_MODEL_PRESETS.map((m) => (
+              {liveHfModels.map((m) => (
                 <button
-                  key={m}
+                  key={m.id}
                   type="button"
-                  onClick={() => setHfModel(m)}
-                  className="font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#5A5E56] cursor-pointer transition"
+                  onClick={() => setHfModel(m.id)}
+                  className={`font-mono text-[10px] px-2.5 py-0.5 rounded-full cursor-pointer transition ${
+                    hfModel === m.id
+                      ? 'bg-[#161716] text-[#D8F738]'
+                      : 'bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#5A5E56]'
+                  }`}
                 >
-                  {m.split('/')[1]}
+                  {m.id.split('/')[1] || m.id}
                 </button>
               ))}
             </div>

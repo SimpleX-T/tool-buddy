@@ -360,6 +360,47 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2">
+              {settings && (
+                <button
+                  onClick={() => selectTab('settings')}
+                  title="AI connection status — click to configure"
+                  className={`hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-semibold cursor-pointer transition ${
+                    (settings.providerMode === 'hybrid' ||
+                      settings.providerMode === 'huggingface') &&
+                    settings.hfTokenSet
+                      ? 'bg-[#E7F4E8] border-emerald-300 text-emerald-950'
+                      : settings.providerMode === 'ollama'
+                        ? 'bg-[#E8F1FD] border-sky-300 text-sky-950'
+                        : activeLocalModel
+                          ? 'bg-[#F8FCE0] border-[#D4E965] text-[#161716]'
+                          : 'bg-[#FBF4DF] border-amber-300 text-amber-950'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      ((settings.providerMode === 'hybrid' ||
+                        settings.providerMode === 'huggingface') &&
+                        settings.hfTokenSet) ||
+                      settings.providerMode === 'ollama' ||
+                      activeLocalModel
+                        ? 'bg-emerald-500 animate-pulse'
+                        : 'bg-amber-500'
+                    }`}
+                  />
+                  <span>
+                    {(settings.providerMode === 'hybrid' ||
+                      settings.providerMode === 'huggingface') &&
+                    settings.hfTokenSet
+                      ? `AI: HF · ${settings.hfModel.split('/').pop()}`
+                      : settings.providerMode === 'ollama'
+                        ? `AI: Ollama · ${settings.ollamaModel}`
+                        : activeLocalModel
+                          ? `AI: Local · ${activeLocalModel.name}`
+                          : 'AI Offline · Add HF Token'}
+                  </span>
+                </button>
+              )}
+
               <button
                 onClick={() => selectTab('scan')}
                 className="px-4 py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shadow-sm"
@@ -384,7 +425,15 @@ export function App() {
           )}
 
           {/* Always-on Instant Recall Command Bar */}
-          {settings && <RecallBar settings={settings} tools={tools} />}
+          {settings && (
+            <RecallBar
+              settings={settings}
+              tools={tools}
+              hasLiveCamera={multiCam.cameras.length > 0}
+              onCaptureLiveFrame={multiCam.capturePrimarySnapshot}
+              onOpenSettings={() => selectTab('settings')}
+            />
+          )}
 
           {/* Active Workspace View */}
           {settings && (

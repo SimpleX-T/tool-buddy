@@ -1,5 +1,7 @@
 import type { RecallAnswer, SightingEvent, ToolRecord, WorkspaceZone } from '../../shared/types';
 import type { ToolBuddyDB } from './db';
+import { stripDataUrlPrefix } from './storage';
+import { callHfChatWithFallback } from './vlm';
 
 function formatRelativeTime(iso: string | null): string {
   if (!iso) return 'an unknown time ago';
@@ -226,7 +228,11 @@ RECENT TIMELINE (newest first):
 ${eventBlock}`;
 }
 
-export async function askToolBuddy(db: ToolBuddyDB, question: string): Promise<RecallAnswer> {
+export async function askToolBuddy(
+  db: ToolBuddyDB,
+  question: string,
+  liveImageDataUrl?: string | null
+): Promise<RecallAnswer> {
   const [localBaseline, settings, hfToken, context] = await Promise.all([
     answerLocally(db, question),
     db.getPublicSettings(),
@@ -234,53 +240,71 @@ export async function askToolBuddy(db: ToolBuddyDB, question: string): Promise<R
     buildRecallContext(db),
   ]);
 
-  const systemPrompt = `You are Tool Buddy, a helpful workshop memory assistant.
-Answer the user's question about where their tools are placed, using ONLY the factual memory ledger below.
-Be direct, concrete, and brief (1-3 sentences). Example: "You placed the tweezers beside the brown table beside the door 8 minutes ago."
-If a tool was never observed, say so clearly and never invent a location.
+  const hasLiveImage = Boolean(liveImageDataUrl && liveImageDataUrl.length > 40);
+
+  const systemPrompt = `You are Tool Buddy, a helpful workshop vision & memory assistant.
+${
+  hasLiveImage
+    ? 'You are looking at a LIVE camera frame from the user\'s workspace right now, AND you have their factual memory ledger below. If the user asks what you see, describe the visible objects, tools, and workspace clearly. If they ask where a tool is, check BOTH the live image and the memory ledger.'
+    : 'Answer the user\'s question about where their tools are placed, using ONLY the factual memory ledger below.'
+}
+Be direct, concrete, and concise (1-4 sentences). Example: "I see tweezers on the right edge of your desk next to a notebook" or "You placed the tweezers beside the brown table beside the door 8 minutes ago."
+Never invent tool locations that aren't in the live image or ledger.
 
 ${context}`;
 
-  if ((settings.providerMode === 'huggingface' || settings.providerMode === 'hybrid') && hfToken) {
-    try {
-      const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${hfToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: settings.hfModel,
+  let fallbackReason: string | undefined;
+
+  // Use Hugging Face VLM if in huggingface/hybrid mode
+  if (settings.providerMode === 'huggingface' || settings.providerMode === 'hybrid') {
+    if (!hfToken) {
+      fallbackReason = 'No Hugging Face token saved yet. Add your hf_... token in Settings.';
+    } else {
+      try {
+        const userContent = hasLiveImage
+          ? [
+              { type: 'text', text: question },
+              { type: 'image_url', image_url: { url: liveImageDataUrl! } },
+            ]
+          : question;
+
+        const { content, modelUsed } = await callHfChatWithFallback(hfToken, settings.hfModel, {
           temperature: 0.2,
-          max_tokens: 260,
+          max_tokens: 320,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: question },
+            { role: 'user', content: userContent },
           ],
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const answer = data.choices?.[0]?.message?.content?.trim();
+        });
+        const answer = content.trim();
         if (answer) {
           return {
             ...localBaseline,
             answer,
             provider: 'huggingface',
+            modelUsed,
+            usedLiveCamera: hasLiveImage,
             createdAt: new Date().toISOString(),
           };
         }
+        fallbackReason = `Hugging Face model "${modelUsed}" returned an empty response.`;
+      } catch (err) {
+        fallbackReason = `Could not reach Hugging Face: ${
+          err instanceof Error ? err.message : 'network error'
+        }`;
       }
-    } catch {
-      // fall back to local memory resolver
     }
-  }
-
-  if (settings.providerMode === 'ollama') {
+  } else if (settings.providerMode === 'ollama') {
     try {
       const baseUrl = settings.ollamaUrl.replace(/\/+$/, '');
+      const userMsg: { role: string; content: string; images?: string[] } = {
+        role: 'user',
+        content: question,
+      };
+      if (hasLiveImage) {
+        userMsg.images = [stripDataUrlPrefix(liveImageDataUrl!).base64];
+      }
+
       const res = await fetch(`${baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -288,10 +312,7 @@ ${context}`;
           model: settings.ollamaModel,
           stream: false,
           options: { temperature: 0.2 },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: question },
-          ],
+          messages: [{ role: 'system', content: systemPrompt }, userMsg],
         }),
       });
       if (res.ok) {
@@ -302,14 +323,29 @@ ${context}`;
             ...localBaseline,
             answer,
             provider: 'ollama',
+            modelUsed: settings.ollamaModel,
+            usedLiveCamera: hasLiveImage,
             createdAt: new Date().toISOString(),
           };
         }
+        fallbackReason = `Ollama model "${settings.ollamaModel}" returned an empty response.`;
+      } else {
+        const errText = await res.text().catch(() => '');
+        fallbackReason = `Ollama error (${res.status}): ${errText.slice(0, 160)}`;
       }
-    } catch {
-      // fall back to local memory resolver
+    } catch (err) {
+      fallbackReason = `Could not reach Ollama at ${settings.ollamaUrl}: ${
+        err instanceof Error ? err.message : 'offline'
+      }`;
     }
+  } else {
+    fallbackReason =
+      'Mode is currently set to Local Trained Model (offline). Switch to Hybrid or Hugging Face in Settings to chat with your HF Vision LLM.';
   }
 
-  return localBaseline;
+  return {
+    ...localBaseline,
+    usedLiveCamera: false,
+    fallbackReason,
+  };
 }

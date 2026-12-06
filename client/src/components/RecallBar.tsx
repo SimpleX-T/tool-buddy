@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
+  AlertCircle,
   ArrowUpRight,
+  Camera,
   Loader2,
   MapPin,
   Mic,
@@ -17,6 +19,9 @@ import { api, formatRelativeTime } from '../lib/api';
 interface RecallBarProps {
   settings: PublicSettings;
   tools: ToolRecord[];
+  hasLiveCamera: boolean;
+  onCaptureLiveFrame: () => Promise<string | null>;
+  onOpenSettings: () => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -29,8 +34,15 @@ interface SpeechRecognitionInstance {
   stop: () => void;
 }
 
-export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
+export const RecallBar: React.FC<RecallBarProps> = ({
+  settings,
+  tools,
+  hasLiveCamera,
+  onCaptureLiveFrame,
+  onOpenSettings,
+}) => {
   const [query, setQuery] = useState('');
+  const [attachLiveCam, setAttachLiveCam] = useState(true);
   const [isAsking, setIsAsking] = useState(false);
   const [answer, setAnswer] = useState<RecallAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +63,8 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
     setIsAsking(true);
     setError(null);
     try {
-      const res = await api.askRecall(trimmed);
+      const liveFrame = hasLiveCamera && attachLiveCam ? await onCaptureLiveFrame() : null;
+      const res = await api.askRecall(trimmed, liveFrame);
       setAnswer(res);
       if (settings.voiceReplyEnabled) {
         speakText(res.answer);
@@ -102,8 +115,8 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
   };
 
   const quickPrompts = [
-    tools[0] ? `Where is the ${tools[0].name}?` : 'Where did I leave my tweezers?',
-    'What tools did I use recently?',
+    hasLiveCamera ? 'What can you see right now?' : 'Where did I leave my tweezers?',
+    tools[0] ? `Where is the ${tools[0].name}?` : 'What tools did I use recently?',
     'Show everything on my workbench',
   ];
 
@@ -115,10 +128,30 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Ask Tool Buddy: "Where did I place my tweezers?"'
+            placeholder={
+              hasLiveCamera
+                ? 'Ask Tool Buddy: "What can you see?" or "Where did I place my tweezers?"'
+                : 'Ask Tool Buddy: "Where did I place my tweezers?"'
+            }
             className="w-full bg-[#F5F5F2] border border-transparent focus:border-[#161716] focus:bg-white rounded-full pl-11 pr-4 py-2.5 text-sm text-[#161716] placeholder:text-[#868B82] focus:outline-none transition"
           />
         </div>
+
+        {hasLiveCamera && (
+          <button
+            type="button"
+            onClick={() => setAttachLiveCam((v) => !v)}
+            title="Send live webcam frame along with your question"
+            className={`hidden sm:flex px-3 py-2 rounded-full text-[11px] font-semibold items-center gap-1.5 border cursor-pointer transition shrink-0 ${
+              attachLiveCam
+                ? 'bg-[#E7F4E8] border-emerald-300 text-emerald-950'
+                : 'bg-[#F5F5F2] border-[#E2E4DE] text-[#6F736B]'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            {attachLiveCam ? 'Live Cam On' : 'Text Only'}
+          </button>
+        )}
 
         <button
           type="button"
@@ -174,7 +207,7 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="mt-3 rounded-[20px] bg-[#161716] text-white p-4"
+            className="mt-3 rounded-[20px] bg-[#161716] text-white p-4 space-y-3"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -182,10 +215,22 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded-full bg-white/10 text-[#D8F738]">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span
+                      className={`font-mono text-[10px] uppercase px-2 py-0.5 rounded-full font-semibold ${
+                        answer.provider === 'local-memory'
+                          ? 'bg-amber-400/20 text-amber-300'
+                          : 'bg-[#D8F738]/20 text-[#D8F738]'
+                      }`}
+                    >
                       {answer.provider}
+                      {answer.modelUsed ? ` · ${answer.modelUsed.split('/').pop()}` : ''}
                     </span>
+                    {answer.usedLiveCamera && (
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+                        LIVE CAMERA VIEW
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => speakText(answer.answer)}
@@ -209,8 +254,24 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
               </button>
             </div>
 
+            {answer.fallbackReason && (
+              <div className="rounded-xl bg-amber-400/12 border border-amber-400/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+                <span className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span>{answer.fallbackReason}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="px-3 py-1 rounded-full bg-[#D8F738] text-[#161716] font-bold text-[11px] cursor-pointer shrink-0"
+                >
+                  Open Settings
+                </button>
+              </div>
+            )}
+
             {answer.matchedEvents.some((e) => e.snapshotUrl) && (
-              <div className="mt-3 pt-3 border-t border-white/10 flex gap-3 overflow-x-auto">
+              <div className="pt-3 border-t border-white/10 flex gap-3 overflow-x-auto">
                 {answer.matchedEvents
                   .filter((e) => e.snapshotUrl)
                   .slice(0, 3)

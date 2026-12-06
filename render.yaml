@@ -22,4 +22,4 @@ services:
       - key: HF_TOKEN
         sync: false
       - key: HF_MODEL
-        value: Qwen/Qwen2.5-VL-7B-Instruct
+        value: Qwen/Qwen3.8-27B

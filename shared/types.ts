@@ -213,6 +213,9 @@ export interface AnalyzeFrameResult {
 export interface RecallAnswer {
   answer: string;
   provider: 'huggingface' | 'ollama' | 'local-memory';
+  modelUsed?: string;
+  usedLiveCamera?: boolean;
+  fallbackReason?: string;
   matchedTools: ToolRecord[];
   matchedEvents: SightingEvent[];
   createdAt: string;

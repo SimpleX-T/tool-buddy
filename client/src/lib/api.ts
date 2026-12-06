@@ -49,10 +49,21 @@ export const api = {
   updateSettings: (payload: SettingsUpdatePayload) =>
     request<PublicSettings>('/api/settings', { method: 'PUT', body: JSON.stringify(payload) }),
 
-  testHf: (hfToken?: string) =>
-    request<{ ok: boolean; user?: string; error?: string }>('/api/providers/test-hf', {
+  listHfVisionModels: () =>
+    request<{ models: Array<{ id: string; providerCount: number }> }>(
+      '/api/providers/hf-vision-models'
+    ),
+
+  testHf: (hfToken?: string, hfModel?: string) =>
+    request<{
+      ok: boolean;
+      user?: string;
+      modelVerified?: boolean;
+      warning?: string;
+      error?: string;
+    }>('/api/providers/test-hf', {
       method: 'POST',
-      body: JSON.stringify({ hfToken }),
+      body: JSON.stringify({ hfToken, hfModel }),
     }),
 
   testOllama: (ollamaUrl?: string) =>
@@ -155,9 +166,12 @@ export const api = {
     userNote?: string;
   }) => request<AnalyzeFrameResult>('/api/vision/analyze', { method: 'POST', body: JSON.stringify(payload) }),
 
-  // Recall Q&A
-  askRecall: (question: string) =>
-    request<RecallAnswer>('/api/recall/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+  // Recall Q&A (supports attaching a live camera snapshot!)
+  askRecall: (question: string, liveImageDataUrl?: string | null) =>
+    request<RecallAnswer>('/api/recall/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question, liveImageDataUrl: liveImageDataUrl ?? undefined }),
+    }),
 
   // Training Samples
   listSamples: (kind?: 'tool' | 'zone', targetId?: string) => {

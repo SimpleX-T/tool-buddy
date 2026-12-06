@@ -25,6 +25,7 @@ import {
   analyzeWorkspaceScanWithOllama,
   compareCheckpointsWithHuggingFace,
   compareCheckpointsWithOllama,
+  listLiveHfVisionModels,
   testHuggingFaceConnection,
   testOllamaConnection,
 } from './vlm';
@@ -68,10 +69,17 @@ export function createApp(dbInstance?: ToolBuddyDB) {
     return c.json(await db.updateSettings(body));
   });
 
+  app.get('/api/providers/hf-vision-models', async (c) => {
+    const models = await listLiveHfVisionModels();
+    return c.json({ models });
+  });
+
   app.post('/api/providers/test-hf', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { hfToken?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { hfToken?: string; hfModel?: string };
+    const settings = await db.getPublicSettings();
     const token = body.hfToken?.trim() || (await db.getSecretHfToken());
-    const result = await testHuggingFaceConnection(token);
+    const model = body.hfModel?.trim() || settings.hfModel;
+    const result = await testHuggingFaceConnection(token, model);
     return c.json(result, result.ok ? 200 : 400);
   });
 
@@ -605,11 +613,11 @@ export function createApp(dbInstance?: ToolBuddyDB) {
 
   // ---- RECALL Q&A ----
   app.post('/api/recall/ask', async (c) => {
-    const body = (await c.req.json()) as { question: string };
+    const body = (await c.req.json()) as { question: string; liveImageDataUrl?: string };
     if (!body.question?.trim()) {
       return c.json({ error: 'Question cannot be empty.' }, 400);
     }
-    return c.json(await askToolBuddy(db, body.question.trim()));
+    return c.json(await askToolBuddy(db, body.question.trim(), body.liveImageDataUrl ?? null));
   });
 
   // ---- TRAINING SAMPLES ----
@@ -795,6 +803,33 @@ export function createApp(dbInstance?: ToolBuddyDB) {
   app.delete('/api/models/local/:id', async (c) => {
     const ok = await db.deleteLocalModel(c.req.param('id'));
     return c.json({ ok }, ok ? 200 : 404);
+  });
+
+  // ---- PHONE / IP CAMERA PROXY (Enables DroidCam & IP Webcam without browser CORS canvas taint) ----
+  app.get('/api/camera/proxy', async (c) => {
+    const rawUrl = c.req.query('url')?.trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      return c.json({ error: 'Valid http:// or https:// camera URL required.' }, 400);
+    }
+    try {
+      const upstream = await fetch(rawUrl);
+      if (!upstream.ok || !upstream.body) {
+        return c.json({ error: `Camera stream responded with HTTP ${upstream.status}` }, 502);
+      }
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+      return new Response(upstream.body, {
+        headers: {
+          'Content-Type': contentType,
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    } catch (err) {
+      return c.json(
+        { error: `Could not reach camera at ${rawUrl}: ${err instanceof Error ? err.message : 'offline'}` },
+        502
+      );
+    }
   });
 
   // ---- DB-BACKED SNAPSHOT SERVING (with disk fallback) ----

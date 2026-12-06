@@ -912,7 +912,7 @@ export const WatchConsole: React.FC<WatchConsoleProps> = ({
                     <input
                       value={ipCamUrl}
                       onChange={(e) => setIpCamUrl(e.target.value)}
-                      placeholder="http://192.168.1.50:8080/video"
+                      placeholder="DroidCam: http://192.168.1.50:4747/video"
                       className="w-full bg-white border border-[#DCDFD8] rounded-xl px-2.5 py-2 text-xs font-mono"
                     />
                     <input
