@@ -12,6 +12,8 @@ import type {
   ToolAction,
   ToolRecord,
   TrainingSample,
+  WorkspaceCheckpoint,
+  WorkspaceDiffResult,
   WorkspaceScan,
   WorkspaceZone,
 } from '@shared/types';
@@ -122,11 +124,34 @@ export const api = {
   deleteEvent: (id: string) => request<{ ok: boolean }>(`/api/events/${id}`, { method: 'DELETE' }),
   clearEvents: () => request<{ ok: boolean }>('/api/events', { method: 'DELETE' }),
 
+  // Workspace Checkpoints & Git-style Diff
+  listCheckpoints: (limit = 60) =>
+    request<WorkspaceCheckpoint[]>(`/api/workspace/checkpoints?limit=${limit}`),
+  createCheckpoint: (payload: {
+    label?: string;
+    cameraId?: string;
+    cameraLabel?: string;
+    imageDataUrl: string;
+    note?: string;
+  }) =>
+    request<WorkspaceCheckpoint>('/api/workspace/checkpoints', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteCheckpoint: (id: string) =>
+    request<{ ok: boolean }>(`/api/workspace/checkpoints/${id}`, { method: 'DELETE' }),
+  computeDiff: (payload: { fromId: string; toId: string; useVlm?: boolean }) =>
+    request<WorkspaceDiffResult>('/api/workspace/diff', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   // Vision Analysis
   analyzeFrame: (payload: {
     imageDataUrl: string;
     providerOverride?: 'huggingface' | 'ollama';
     changeBbox?: NormalizedBox | null;
+    cameraLabel?: string;
     userNote?: string;
   }) => request<AnalyzeFrameResult>('/api/vision/analyze', { method: 'POST', body: JSON.stringify(payload) }),
 

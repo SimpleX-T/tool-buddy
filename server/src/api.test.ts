@@ -144,4 +144,63 @@ describe('Tool Buddy Backend API', () => {
     const weightsBody = await weightsRes.json();
     expect(weightsBody.weightsPayload.weightDataBase64).toBe('AAAA');
   });
+
+  it('creates workspace checkpoints and computes git-style tool diffs between intervals', async () => {
+    const cp1Res = await app.request('/api/workspace/checkpoints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: '10:00 Clean Bench',
+        cameraLabel: 'Cam 1 Overhead',
+        imageDataUrl: TINY_PNG,
+      }),
+    });
+    expect(cp1Res.status).toBe(201);
+    const cp1 = await cp1Res.json();
+
+    // Move Tweezers & place Multimeter
+    await app.request('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        toolName: 'Tweezers',
+        action: 'placed',
+        locationDescription: 'on the cutting mat',
+        source: 'manual',
+      }),
+    });
+    await app.request('/api/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        toolName: 'Multimeter',
+        action: 'placed',
+        locationDescription: 'left corner shelf',
+        source: 'manual',
+      }),
+    });
+
+    const cp2Res = await app.request('/api/workspace/checkpoints', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        label: '10:30 Mid-Work',
+        cameraLabel: 'Cam 1 Overhead',
+        imageDataUrl: TINY_PNG,
+      }),
+    });
+    expect(cp2Res.status).toBe(201);
+    const cp2 = await cp2Res.json();
+
+    const diffRes = await app.request('/api/workspace/diff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fromId: cp1.id, toId: cp2.id }),
+    });
+    expect(diffRes.status).toBe(200);
+    const diff = await diffRes.json();
+    expect(diff.changes.some((c: { toolName: string; type: string }) => c.toolName === 'Multimeter' && c.type === 'added')).toBe(true);
+    expect(diff.changes.some((c: { toolName: string; type: string }) => c.toolName === 'Tweezers' && c.type === 'moved')).toBe(true);
+    expect(diff.cleanupChecklist.length).toBeGreaterThanOrEqual(2);
+  });
 });

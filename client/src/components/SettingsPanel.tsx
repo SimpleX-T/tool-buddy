@@ -39,21 +39,21 @@ const PROVIDER_CARDS: Array<{
     mode: 'hybrid',
     title: 'Hybrid Smart Watch',
     badge: 'RECOMMENDED',
-    desc: 'Local motion-settle detects when you set a tool down, then calls Hugging Face VLM once to describe exact placement.',
+    desc: 'Local motion-settle detects when you put a tool down, then calls Hugging Face VLM once to log exact placement.',
     icon: Sparkles,
   },
   {
     mode: 'huggingface',
     title: 'Hugging Face Online VLM',
     badge: 'CLOUD VLM',
-    desc: 'Continuously analyzes frames using your Hugging Face token via HF Inference Router.',
+    desc: 'Continuously analyzes camera frames using your Hugging Face token via HF Inference Router.',
     icon: Cloud,
   },
   {
     mode: 'local-trained',
     title: 'Local Trained Model',
     badge: '100% OFFLINE',
-    desc: 'Runs your custom TF.js neural model trained on your own tools + calibrated Workspace Zones.',
+    desc: 'Runs your custom on-device TF.js neural model trained on your own tools + calibrated zones.',
     icon: Cpu,
   },
   {
@@ -76,6 +76,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [ollamaUrl, setOllamaUrl] = useState(settings.ollamaUrl);
   const [ollamaModel, setOllamaModel] = useState(settings.ollamaModel);
   const [watchIntervalSec, setWatchIntervalSec] = useState(settings.watchIntervalSec);
+  const [checkpointIntervalMin, setCheckpointIntervalMin] = useState(
+    settings.checkpointIntervalMin || 10
+  );
   const [motionThreshold, setMotionThreshold] = useState(settings.motionThreshold);
   const [settleDelayMs, setSettleDelayMs] = useState(settings.settleDelayMs);
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(settings.voiceReplyEnabled);
@@ -99,6 +102,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     setOllamaUrl(settings.ollamaUrl);
     setOllamaModel(settings.ollamaModel);
     setWatchIntervalSec(settings.watchIntervalSec);
+    setCheckpointIntervalMin(settings.checkpointIntervalMin || 10);
     setMotionThreshold(settings.motionThreshold);
     setSettleDelayMs(settings.settleDelayMs);
     setVoiceReplyEnabled(settings.voiceReplyEnabled);
@@ -117,6 +121,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         ollamaUrl,
         ollamaModel,
         watchIntervalSec,
+        checkpointIntervalMin,
         motionThreshold,
         settleDelayMs,
         voiceReplyEnabled,
@@ -124,7 +129,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       });
       setHfTokenInput('');
       onSettingsUpdated(updated);
-      setSavedToast('Settings saved to database.');
+      setSavedToast('Settings saved.');
     } finally {
       setSaving(false);
     }
@@ -171,34 +176,34 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   return (
     <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
-      {/* Storage & Render Status Banner */}
-      <div className="instrument-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+      {/* Storage Card */}
+      <div className="bento-obsidian p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#D8F738] text-[#161716] flex items-center justify-center shrink-0">
             <Database className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-display text-sm font-bold text-[#F3F1EA]">
+            <h3 className="text-sm font-bold">
               Storage Engine:{' '}
               {health?.storageDriver === 'postgres'
                 ? 'Render PostgreSQL (DATABASE_URL)'
                 : 'Local SQLite (data/tool-buddy.db)'}
             </h3>
-            <p className="text-xs text-[#9CA396]">
-              All snapshots, workspace scans, tool history, and trained local model weights persist in
-              the database (stateless-ready for Render).
+            <p className="text-xs text-white/65 mt-0.5">
+              Snapshots, workspace scans, diff checkpoints, and local neural weights persist cleanly in
+              your database.
             </p>
           </div>
         </div>
         {health && (
-          <div className="flex items-center gap-2 font-mono text-[11px] text-[#C8CBC2]">
-            <span className="px-2.5 py-1 rounded-lg bg-[#151814] border border-[#2C3229]">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+            <span className="px-3 py-1 rounded-full bg-white/10 text-white">
               {health.scanCount} scans
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-[#151814] border border-[#2C3229]">
-              {health.toolCount} tools
+            <span className="px-3 py-1 rounded-full bg-white/10 text-white">
+              {health.checkpointCount} diffs
             </span>
-            <span className="px-2.5 py-1 rounded-lg bg-[#151814] border border-[#2C3229]">
+            <span className="px-3 py-1 rounded-full bg-white/10 text-[#D8F738]">
               {health.localModelCount} local models
             </span>
           </div>
@@ -206,8 +211,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       </div>
 
       {/* Mode Switcher */}
-      <div className="instrument-card rounded-2xl p-5 space-y-3">
-        <h2 className="font-display text-base font-bold text-[#F3F1EA]">Active Vision & Recall Mode</h2>
+      <div className="bento-card p-5 space-y-3">
+        <h2 className="text-base font-extrabold text-[#161716]">Vision &amp; Recall Engine</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {PROVIDER_CARDS.map((card) => {
             const Icon = card.icon;
@@ -217,56 +222,56 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 key={card.mode}
                 type="button"
                 onClick={() => setProviderMode(card.mode)}
-                className={`text-left p-4 rounded-xl border transition cursor-pointer ${
+                className={`text-left p-4 rounded-2xl border transition cursor-pointer ${
                   selected
-                    ? 'bg-amber-500/12 border-amber-500/60 shadow-[0_0_24px_rgba(245,158,11,0.12)]'
-                    : 'bg-[#141713] border-[#2C3229] hover:border-[#3D4639]'
+                    ? 'bg-[#161716] text-white border-[#161716] shadow-md'
+                    : 'bg-[#FAFAF8] text-[#161716] border-[#E4E6E0] hover:border-[#161716]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Icon className={`w-4 h-4 ${selected ? 'text-amber-400' : 'text-[#8E9688]'}`} />
-                    <span className="font-display text-sm font-semibold text-[#F3F1EA]">
-                      {card.title}
-                    </span>
+                    <Icon className={`w-4 h-4 ${selected ? 'text-[#D8F738]' : 'text-[#6F736B]'}`} />
+                    <span className="text-sm font-bold">{card.title}</span>
                   </div>
                   <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
-                      selected
-                        ? 'bg-amber-500 text-[#111311] font-bold'
-                        : 'bg-[#222620] text-[#9CA396]'
+                    className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                      selected ? 'bg-[#D8F738] text-[#161716]' : 'bg-[#ECEEE8] text-[#5A5E56]'
                     }`}
                   >
                     {card.badge}
                   </span>
                 </div>
-                <p className="text-xs text-[#9CA396] mt-2 leading-relaxed">{card.desc}</p>
+                <p
+                  className={`text-xs mt-2 leading-relaxed ${
+                    selected ? 'text-white/75' : 'text-[#6F736B]'
+                  }`}
+                >
+                  {card.desc}
+                </p>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Hugging Face Online VLM Config */}
-      <div className="instrument-card rounded-2xl p-5 space-y-4">
+      {/* Hugging Face Config */}
+      <div className="bento-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-amber-400" />
-            <h2 className="font-display text-base font-bold text-[#F3F1EA]">
-              Hugging Face Online VLM
-            </h2>
+            <KeyRound className="w-4 h-4 text-[#161716]" />
+            <h2 className="text-base font-extrabold text-[#161716]">Hugging Face Online VLM</h2>
           </div>
           {settings.hfTokenSet && (
-            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-              Token saved ({settings.hfTokenPreview})
+            <span className="font-mono text-[11px] px-3 py-1 rounded-full bg-[#E7F4E8] text-emerald-900 font-semibold">
+              Saved ({settings.hfTokenPreview})
             </span>
           )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-              Hugging Face Access Token (hf_...)
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+              Hugging Face Token (hf_...)
             </label>
             <div className="flex gap-2">
               <input
@@ -275,25 +280,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 onChange={(e) => setHfTokenInput(e.target.value)}
                 placeholder={
                   settings.hfTokenSet
-                    ? 'Leave blank to keep saved token, or paste new hf_...'
+                    ? 'Leave blank to keep saved token'
                     : 'Paste your hf_... token'
                 }
-                className="flex-1 bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                className="flex-1 bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleTestHf}
                 disabled={hfTesting}
-                className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-xs font-medium text-[#F3F1EA] flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 {hfTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Test Token
+                Test
               </button>
             </div>
             {hfTestResult && (
               <p
-                className={`mt-1.5 text-xs flex items-center gap-1.5 ${
-                  hfTestResult.ok ? 'text-emerald-400' : 'text-rose-400'
+                className={`mt-1.5 text-xs font-medium flex items-center gap-1.5 ${
+                  hfTestResult.ok ? 'text-emerald-700' : 'text-rose-600'
                 }`}
               >
                 {hfTestResult.ok ? (
@@ -307,21 +312,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
 
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-              Hugging Face Vision Model ID
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+              Vision Model ID
             </label>
             <input
               value={hfModel}
               onChange={(e) => setHfModel(e.target.value)}
-              className="w-full bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs text-[#F3F1EA] font-mono focus:outline-none focus:border-amber-500"
+              className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs font-mono focus:outline-none"
             />
-            <div className="flex flex-wrap gap-1.5 mt-1.5">
+            <div className="flex flex-wrap gap-1.5 mt-2">
               {HF_MODEL_PRESETS.map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setHfModel(m)}
-                  className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#1D211B] hover:bg-[#2A3027] border border-[#2F352C] text-[#A9B1A2] hover:text-amber-300 cursor-pointer"
+                  className="font-mono text-[10px] px-2.5 py-0.5 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#5A5E56] cursor-pointer transition"
                 >
                   {m.split('/')[1]}
                 </button>
@@ -331,18 +336,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
       </div>
 
-      {/* Local Ollama / llama.cpp Server */}
-      <div className="instrument-card rounded-2xl p-5 space-y-4">
+      {/* Ollama Local Server */}
+      <div className="bento-card p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Server className="w-4 h-4 text-amber-400" />
-          <h2 className="font-display text-base font-bold text-[#F3F1EA]">
-            Local Ollama / OpenAI-Compatible VLM
-          </h2>
+          <Server className="w-4 h-4 text-[#161716]" />
+          <h2 className="text-base font-extrabold text-[#161716]">Local Ollama / llama.cpp</h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
               Server URL
             </label>
             <div className="flex gap-2">
@@ -350,22 +353,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 value={ollamaUrl}
                 onChange={(e) => setOllamaUrl(e.target.value)}
                 placeholder="http://localhost:11434"
-                className="flex-1 bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs font-mono text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                className="flex-1 bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs font-mono focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleTestOllama}
                 disabled={ollamaTesting}
-                className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-xs font-medium text-[#F3F1EA] flex items-center gap-1.5 cursor-pointer shrink-0"
+                className="px-4 py-2 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#161716] text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition"
               >
                 {ollamaTesting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Detect Models
+                Detect
               </button>
             </div>
             {ollamaTestResult && (
               <p
-                className={`mt-1.5 text-xs flex items-center gap-1.5 ${
-                  ollamaTestResult.ok ? 'text-emerald-400' : 'text-rose-400'
+                className={`mt-1.5 text-xs font-medium flex items-center gap-1.5 ${
+                  ollamaTestResult.ok ? 'text-emerald-700' : 'text-rose-600'
                 }`}
               >
                 {ollamaTestResult.ok ? (
@@ -379,14 +382,14 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
 
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-              Local VLM Model Tag
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+              Model Tag
             </label>
             {ollamaModels.length > 0 ? (
               <select
                 value={ollamaModel}
                 onChange={(e) => setOllamaModel(e.target.value)}
-                className="w-full bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs font-mono text-[#F3F1EA]"
+                className="w-full bg-[#F5F5F2] border border-[#E2E4DE] rounded-xl px-3 py-2 text-xs font-mono"
               >
                 {ollamaModels.map((m) => (
                   <option key={m} value={m}>
@@ -398,26 +401,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <input
                 value={ollamaModel}
                 onChange={(e) => setOllamaModel(e.target.value)}
-                placeholder="qwen2.5vl:3b or moondream"
-                className="w-full bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs font-mono text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs font-mono focus:outline-none"
               />
             )}
           </div>
         </div>
       </div>
 
-      {/* Motion & Spatial Context Tuning */}
-      <div className="instrument-card rounded-2xl p-5 space-y-4">
+      {/* Watch & Diff Interval Tuning */}
+      <div className="bento-card p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-amber-400" />
-          <h2 className="font-display text-base font-bold text-[#F3F1EA]">
-            Watch Sensitivity & Workspace Notes
+          <Sliders className="w-4 h-4 text-[#161716]" />
+          <h2 className="text-base font-extrabold text-[#161716]">
+            Watch Sensitivity, Diff Intervals &amp; Context
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
+            <label className="block font-mono text-[10px] uppercase text-[#6F736B] mb-1">
               Motion Sensitivity: {motionThreshold}
             </label>
             <input
@@ -426,13 +428,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               max={45}
               value={motionThreshold}
               onChange={(e) => setMotionThreshold(Number(e.target.value))}
-              className="w-full accent-amber-500"
+              className="w-full accent-[#161716]"
             />
-            <span className="text-[10px] text-[#7E8778]">Lower = triggers on smaller hand movements</span>
           </div>
 
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
+            <label className="block font-mono text-[10px] uppercase text-[#6F736B] mb-1">
               Settle Delay: {(settleDelayMs / 1000).toFixed(1)}s
             </label>
             <input
@@ -442,13 +443,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               step={200}
               value={settleDelayMs}
               onChange={(e) => setSettleDelayMs(Number(e.target.value))}
-              className="w-full accent-amber-500"
+              className="w-full accent-[#161716]"
             />
-            <span className="text-[10px] text-[#7E8778]">Wait time after hand leaves before scanning</span>
           </div>
 
           <div>
-            <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
+            <label className="block font-mono text-[10px] uppercase text-[#6F736B] mb-1">
               Poll Interval: {watchIntervalSec}s
             </label>
             <input
@@ -457,32 +457,45 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               max={30}
               value={watchIntervalSec}
               onChange={(e) => setWatchIntervalSec(Number(e.target.value))}
-              className="w-full accent-amber-500"
+              className="w-full accent-[#161716]"
             />
-            <span className="text-[10px] text-[#7E8778]">Used in continuous HF / Ollama modes</span>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] uppercase text-[#6F736B] mb-1">
+              Diff Checkpoint: every {checkpointIntervalMin}m
+            </label>
+            <input
+              type="range"
+              min={1}
+              max={60}
+              value={checkpointIntervalMin}
+              onChange={(e) => setCheckpointIntervalMin(Number(e.target.value))}
+              className="w-full accent-[#161716]"
+            />
           </div>
         </div>
 
         <div>
-          <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-            Workspace Context Description (auto-updated when you run Workspace Scan)
+          <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+            Workspace Spatial Notes
           </label>
           <textarea
             rows={3}
             value={workspaceContext}
             onChange={(e) => setWorkspaceContext(e.target.value)}
-            className="w-full bg-[#131612] border border-[#30362D] rounded-xl px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+            className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-2xl px-3.5 py-2.5 text-xs text-[#161716] focus:outline-none"
           />
         </div>
 
-        <label className="flex items-center gap-2 text-xs text-[#D2D5CC] cursor-pointer">
+        <label className="flex items-center gap-2 text-xs text-[#3D403A] cursor-pointer">
           <input
             type="checkbox"
             checked={voiceReplyEnabled}
             onChange={(e) => setVoiceReplyEnabled(e.target.checked)}
-            className="accent-amber-500"
+            className="accent-[#161716]"
           />
-          Speak recall answers aloud automatically (hands-free mode)
+          Read recall answers aloud automatically (hands-free mode)
         </label>
       </div>
 
@@ -490,13 +503,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <button
           type="submit"
           disabled={saving}
-          className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-[#111311] font-display font-bold text-sm flex items-center gap-2 cursor-pointer transition"
+          className="px-6 py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-45 text-white font-bold text-xs flex items-center gap-2 cursor-pointer transition"
         >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-[#D8F738]" />}
           Save Settings
         </button>
         {savedToast && (
-          <span className="text-xs text-emerald-400 font-mono flex items-center gap-1.5">
+          <span className="text-xs text-emerald-700 font-semibold flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4" />
             {savedToast}
           </span>

@@ -34,10 +34,10 @@ interface PendingAngle {
 
 const ANGLE_PRESETS = [
   'Main Workbench (Center)',
-  'Right Side / Door Table',
-  'Left Side / Tool Shelf',
-  'Back Wall / Pegboard',
-  'Floor / Under Desk',
+  'Right Side · Brown Table & Door',
+  'Left Side · Tool Shelf',
+  'Back Wall · Pegboard',
+  'Under Desk / Floor',
 ];
 
 export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
@@ -49,8 +49,7 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
   const { videoRef, isStreaming, error: cameraError, startCamera, stopCamera } = useCamera();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Pre-Work Scan state
-  const [scanTitle, setScanTitle] = useState('Workshop Baseline Scan');
+  const [scanTitle, setScanTitle] = useState('Morning Workspace Scan');
   const [angleLabel, setAngleLabel] = useState(ANGLE_PRESETS[0]);
   const [angleNote, setAngleNote] = useState('');
   const [pendingAngles, setPendingAngles] = useState<PendingAngle[]>([]);
@@ -61,7 +60,6 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
   const [scanFeedback, setScanFeedback] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  // Interactive Polygon Zone Drawer state
   const [drawingPoints, setDrawingPoints] = useState<NormalizedPoint[]>([]);
   const [zoneName, setZoneName] = useState('');
   const [zoneNote, setZoneNote] = useState('');
@@ -133,9 +131,9 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
       setPendingAngles([]);
       setManualSummary('');
       const parts = [
-        `Spatial context built (${res.scan.landmarks.length} landmarks mapped).`,
+        `Spatial map built (${res.scan.landmarks.length} landmarks) + baseline diff checkpoint saved.`,
         res.createdZones.length ? `Auto-created ${res.createdZones.length} zones.` : '',
-        res.initialToolsCount ? `Spotted ${res.initialToolsCount} tools already on bench.` : '',
+        res.initialToolsCount ? `Spotted ${res.initialToolsCount} initial tools.` : '',
         res.warning ? `Note: ${res.warning}` : '',
       ].filter(Boolean);
       setScanFeedback(parts.join(' '));
@@ -174,24 +172,21 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* SECTION 1: PRE-WORK MULTI-ANGLE WORKSPACE SCANNER */}
-      <div className="instrument-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[#2C3229]">
+      <div className="bento-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#ECEEE8]">
           <div>
             <div className="flex items-center gap-2">
-              <Compass className="w-5 h-5 text-amber-400" />
-              <h2 className="font-display text-lg font-bold text-[#F3F1EA]">
-                Pre-Work Workspace Scanner
-              </h2>
+              <div className="w-8 h-8 rounded-full bg-[#161716] text-[#D8F738] flex items-center justify-center">
+                <Compass className="w-4 h-4" />
+              </div>
+              <h2 className="text-lg font-extrabold text-[#161716]">Pre-Work Workspace Scanner</h2>
             </div>
-            <p className="text-xs text-[#9CA396] mt-1 max-w-2xl">
-              Before you start working, scan 2–6 angles of your room or desk. Tool Buddy maps furniture,
-              doors, shelves, and landmarks into persistent spatial context so later it can say{' '}
-              <span className="text-amber-300">
-                "you placed the tweezers beside the brown table beside the door"
-              </span>
-              .
+            <p className="text-xs text-[#6F736B] mt-1.5 max-w-2xl leading-relaxed">
+              Scan 2–6 angles of your room before starting work. Tool Buddy builds spatial memory of
+              landmarks (e.g., <strong>"brown table beside the door"</strong>) and saves a clean{' '}
+              <strong>#baseline</strong> checkpoint for Git-style Workspace Diff.
             </p>
           </div>
 
@@ -199,25 +194,25 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
             {!isStreaming ? (
               <button
                 onClick={() => void startCamera()}
-                className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#111311] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
               >
-                <Camera className="w-4 h-4" />
+                <Camera className="w-3.5 h-3.5 text-[#D8F738]" />
                 Open Camera
               </button>
             ) : (
               <button
                 onClick={stopCamera}
-                className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-xs text-[#C8CBC2] cursor-pointer"
+                className="px-4 py-2 rounded-full bg-[#F5F5F2] hover:bg-[#E7E9E3] text-[#161716] text-xs font-semibold cursor-pointer"
               >
                 Stop Camera
               </button>
             )}
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-xs text-[#F3F1EA] flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#F5F5F2] hover:bg-[#E7E9E3] text-[#161716] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
             >
-              <ImageUp className="w-4 h-4 text-amber-400" />
-              Upload Room Photos
+              <ImageUp className="w-3.5 h-3.5" />
+              Upload Photos
             </button>
             <input
               ref={fileInputRef}
@@ -231,9 +226,9 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-5">
-          {/* Left: Live Capture Preview + Angle Controls */}
+          {/* Left: Live Capture Stage */}
           <div className="lg:col-span-6 space-y-3">
-            <div className="relative aspect-video rounded-xl overflow-hidden border border-[#30362D] bg-[#0B0D0B] bench-grid">
+            <div className="relative aspect-video rounded-[20px] overflow-hidden border border-[#E2E4DE] bg-[#111211]">
               <video
                 ref={videoRef}
                 playsInline
@@ -241,24 +236,27 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                 className={`w-full h-full object-cover ${isStreaming ? 'block' : 'hidden'}`}
               />
               {!isStreaming && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
-                  <Camera className="w-8 h-8 text-[#576152] mb-2" />
-                  <p className="text-xs text-[#9CA396]">
-                    Click <strong>Open Camera</strong> to pan across your workspace and capture angles,
-                    or upload photos of your room.
+                <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#F7F7F4] soft-grid">
+                  <div className="w-12 h-12 rounded-2xl bg-white border border-[#E2E4DE] flex items-center justify-center mb-3">
+                    <Camera className="w-5 h-5 text-[#161716]" />
+                  </div>
+                  <p className="text-xs font-semibold text-[#161716]">Ready to scan your workspace</p>
+                  <p className="text-xs text-[#6F736B] mt-1 max-w-xs">
+                    Open your camera to pan around the room, or upload 2–4 photos of your desk and
+                    nearby tables.
                   </p>
-                  {cameraError && <p className="text-xs text-rose-400 mt-2">{cameraError}</p>}
+                  {cameraError && <p className="text-xs text-rose-600 mt-2">{cameraError}</p>}
                 </div>
               )}
               {isStreaming && (
-                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 bg-[#111311]/85 border border-[#353D32] rounded-xl px-3 py-2 backdrop-blur-sm">
-                  <span className="font-mono text-xs text-amber-300 truncate">{angleLabel}</span>
+                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 bg-[#161716]/88 rounded-full px-4 py-2 backdrop-blur-sm">
+                  <span className="font-mono text-xs text-white truncate">{angleLabel}</span>
                   <button
                     onClick={captureCurrentAngle}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111311] text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                    className="px-3.5 py-1.5 rounded-full bg-[#D8F738] hover:bg-[#cae92b] text-[#161716] text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Capture Angle
+                    Capture
                   </button>
                 </div>
               )}
@@ -266,84 +264,83 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-                  Angle Label
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+                  Angle Name
                 </label>
                 <input
                   value={angleLabel}
                   onChange={(e) => setAngleLabel(e.target.value)}
                   placeholder="e.g. Right side beside door"
-                  className="w-full bg-[#141713] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs text-[#161716] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
                   Landmark Hint (Optional)
                 </label>
                 <input
                   value={angleNote}
                   onChange={(e) => setAngleNote(e.target.value)}
                   placeholder="e.g. brown wooden table beside door"
-                  className="w-full bg-[#141713] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs text-[#161716] focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* Right: Captured Queue + Build Button */}
+          {/* Right: Queue & Build */}
           <div className="lg:col-span-6 flex flex-col justify-between gap-3">
             <div className="space-y-3">
               <div>
-                <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-                  Scan Session Name
+                <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+                  Scan Title
                 </label>
                 <input
                   value={scanTitle}
                   onChange={(e) => setScanTitle(e.target.value)}
-                  className="w-full bg-[#141713] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                  className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs font-medium text-[#161716] focus:outline-none"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-mono text-[11px] uppercase text-[#8E9688]">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#6F736B]">
                     Captured Angles ({pendingAngles.length})
                   </span>
                   {pendingAngles.length > 0 && (
                     <button
                       onClick={() => setPendingAngles([])}
-                      className="text-[11px] text-rose-400 hover:text-rose-300 cursor-pointer"
+                      className="text-[11px] font-semibold text-rose-600 cursor-pointer"
                     >
-                      Clear queue
+                      Clear
                     </button>
                   )}
                 </div>
 
                 {pendingAngles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#343B31] bg-[#141713] p-5 text-center text-xs text-[#889082]">
-                    No angles queued yet. Capture 2–4 views of your workspace so the model sees tables,
-                    doors, shelves, and trays.
+                  <div className="bento-dashed p-5 text-center text-xs text-[#868B82]">
+                    No angles queued yet. Capture 2–4 views of your workspace.
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-48 overflow-y-auto pr-1">
                     {pendingAngles.map((ang) => (
                       <div
                         key={ang.id}
-                        className="relative rounded-lg overflow-hidden border border-[#343B31] bg-black group"
+                        className="relative rounded-2xl overflow-hidden border border-[#E2E4DE] bg-[#F5F5F2] group"
                       >
                         <img
                           src={ang.imageDataUrl}
                           alt={ang.angleLabel}
-                          className="w-full h-24 object-cover"
+                          className="w-full h-22 object-cover"
                         />
-                        <div className="px-2 py-1 bg-[#141713]/95 text-[10px] font-mono text-[#D8DAD2] truncate">
+                        <div className="px-2 py-1 text-[10px] font-mono text-[#161716] truncate bg-white">
                           {ang.angleLabel}
                         </div>
                         <button
                           onClick={() =>
                             setPendingAngles((prev) => prev.filter((p) => p.id !== ang.id))
                           }
-                          className="absolute top-1.5 right-1.5 p-1 rounded bg-black/75 text-rose-300 opacity-0 group-hover:opacity-100 cursor-pointer"
+                          className="absolute top-1.5 right-1.5 p-1 rounded-full bg-[#161716]/80 text-white opacity-0 group-hover:opacity-100 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -355,37 +352,37 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
 
               {!settings.hfTokenSet && settings.providerMode !== 'ollama' && (
                 <div>
-                  <label className="block font-mono text-[11px] uppercase text-[#8E9688] mb-1">
-                    Manual Room Layout Description (Offline Mode)
+                  <label className="block font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-1">
+                    Manual Spatial Notes (Offline Mode)
                   </label>
                   <textarea
                     rows={2}
                     value={manualSummary}
                     onChange={(e) => setManualSummary(e.target.value)}
-                    placeholder="e.g. Main wooden workbench center with soldering mat. Brown side table beside the door on the right. Blue pegboard on back wall."
-                    className="w-full bg-[#141713] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                    placeholder="e.g. Main workbench center; brown side table beside the door on the right."
+                    className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs text-[#161716] focus:outline-none"
                   />
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[#C8CBC2]">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#4A4E47]">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={autoCreateZones}
                     onChange={(e) => setAutoCreateZones(e.target.checked)}
-                    className="accent-amber-500"
+                    className="accent-[#161716]"
                   />
-                  Auto-create Zones from detected landmarks
+                  Auto-create Zones
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={recordInitialTools}
                     onChange={(e) => setRecordInitialTools(e.target.checked)}
-                    className="accent-amber-500"
+                    className="accent-[#161716]"
                   />
-                  Spot initial tools already on bench
+                  Spot initial tools
                 </label>
               </div>
             </div>
@@ -394,7 +391,7 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
               <button
                 onClick={handleBuildSpatialContext}
                 disabled={isScanning || pendingAngles.length === 0}
-                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#111311] font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition"
+                className="w-full py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-35 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
               >
                 {isScanning ? (
                   <>
@@ -403,53 +400,55 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4" />
+                    <Sparkles className="w-4 h-4 text-[#D8F738]" />
                     Build Spatial Context ({pendingAngles.length} view
                     {pendingAngles.length === 1 ? '' : 's'})
                   </>
                 )}
               </button>
               {scanFeedback && (
-                <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                <p className="text-xs text-emerald-700 font-medium flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   {scanFeedback}
                 </p>
               )}
-              {scanError && <p className="text-xs text-rose-400 font-mono">{scanError}</p>}
+              {scanError && <p className="text-xs text-rose-600 font-mono">{scanError}</p>}
             </div>
           </div>
         </div>
 
-        {/* Saved Workspace Scans History */}
+        {/* Saved Scans */}
         {scans.length > 0 && (
-          <div className="mt-5 pt-4 border-t border-[#2C3229]">
-            <h3 className="font-mono text-[11px] uppercase tracking-wider text-[#8E9688] mb-3">
-              Saved Workspace Spatial Maps ({scans.length})
+          <div className="mt-5 pt-5 border-t border-[#ECEEE8]">
+            <h3 className="font-mono text-[10px] uppercase tracking-wider text-[#6F736B] mb-3">
+              Saved Spatial Maps ({scans.length})
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {scans.slice(0, 4).map((scan, idx) => (
                 <div
                   key={scan.id}
-                  className={`rounded-xl border p-3.5 ${
+                  className={`rounded-2xl border p-4 ${
                     idx === 0
-                      ? 'bg-emerald-950/20 border-emerald-500/35'
-                      : 'bg-[#151814] border-[#2C3229]'
+                      ? 'bg-[#161716] text-white border-[#161716]'
+                      : 'bg-[#FAFAF8] text-[#161716] border-[#E4E6E0]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-display text-sm font-semibold text-[#F3F1EA]">
-                          {scan.title}
-                        </span>
+                        <span className="text-sm font-bold">{scan.title}</span>
                         {idx === 0 && (
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#D8F738] text-[#161716] font-bold">
                             ACTIVE
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[10px] text-[#889082]">
-                        {formatRelativeTime(scan.createdAt)} · {scan.provider.toUpperCase()}
+                      <span
+                        className={`font-mono text-[10px] ${
+                          idx === 0 ? 'text-white/60' : 'text-[#868B82]'
+                        }`}
+                      >
+                        {formatRelativeTime(scan.createdAt)} · {scan.provider}
                       </span>
                     </div>
                     <button
@@ -457,34 +456,31 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                         await api.deleteScan(scan.id);
                         await onRefreshAll();
                       }}
-                      className="text-[#788074] hover:text-rose-400 cursor-pointer"
+                      className="opacity-60 hover:opacity-100 hover:text-rose-400 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <p className="text-xs text-[#C8CBC2] mt-2 leading-relaxed">{scan.spatialSummary}</p>
+                  <p
+                    className={`text-xs mt-2 leading-relaxed ${
+                      idx === 0 ? 'text-white/85' : 'text-[#555952]'
+                    }`}
+                  >
+                    {scan.spatialSummary}
+                  </p>
                   {scan.landmarks.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
                       {scan.landmarks.map((lm, i) => (
                         <span
                           key={`${lm.name}-${i}`}
-                          className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[#222620] border border-[#343B31] text-amber-300"
+                          className={`font-mono text-[10px] px-2.5 py-0.5 rounded-full ${
+                            idx === 0
+                              ? 'bg-white/12 text-[#D8F738]'
+                              : 'bg-white border border-[#E2E4DE] text-[#161716]'
+                          }`}
                         >
                           {lm.name}
                         </span>
-                      ))}
-                    </div>
-                  )}
-                  {scan.frames.length > 0 && (
-                    <div className="flex gap-1.5 mt-3 overflow-x-auto">
-                      {scan.frames.map((f) => (
-                        <img
-                          key={f.id}
-                          src={f.imageUrl}
-                          alt={f.angleLabel}
-                          title={f.angleLabel}
-                          className="w-16 h-11 rounded object-cover border border-[#30362D] shrink-0"
-                        />
                       ))}
                     </div>
                   )}
@@ -495,39 +491,36 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
         )}
       </div>
 
-      {/* SECTION 2: INTERACTIVE WORKSPACE ZONE POLYGON MAPPER */}
-      <div className="instrument-card rounded-2xl p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#2C3229]">
+      {/* SECTION 2: POLYGON ZONE MAPPER */}
+      <div className="bento-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#ECEEE8]">
           <div>
             <div className="flex items-center gap-2">
-              <Pentagon className="w-5 h-5 text-amber-400" />
-              <h2 className="font-display text-lg font-bold text-[#F3F1EA]">
-                Calibrated Workspace Zones
-              </h2>
+              <div className="w-8 h-8 rounded-full bg-[#F5F5F2] flex items-center justify-center">
+                <Pentagon className="w-4 h-4 text-[#161716]" />
+              </div>
+              <h2 className="text-lg font-extrabold text-[#161716]">Calibrated Workspace Zones</h2>
             </div>
-            <p className="text-xs text-[#9CA396] mt-1">
-              Click 3 or more corners on your room view to outline named zones (e.g.,{' '}
-              <em>"Brown table beside the door"</em>). Used by BOTH local neural tracking and online VLM
-              prompts.
+            <p className="text-xs text-[#6F736B] mt-1">
+              Click 3+ corners on the canvas to outline named zones used by local &amp; online tracking.
             </p>
           </div>
           {drawingPoints.length > 0 && (
             <button
               onClick={() => setDrawingPoints([])}
-              className="px-3 py-1.5 rounded-lg bg-[#222620] border border-[#343B31] text-xs text-amber-300 flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset Polygon ({drawingPoints.length} pts)
+              Reset ({drawingPoints.length} pts)
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-5">
-          {/* Interactive Click Canvas */}
           <div className="lg:col-span-7">
             <div
               onClick={handleZoneCanvasClick}
-              className="relative aspect-video rounded-xl overflow-hidden border border-[#343B31] bg-[#0B0D0B] bench-grid cursor-crosshair select-none"
+              className="relative aspect-video rounded-[20px] overflow-hidden border border-[#DCDFD8] bg-[#F7F7F4] soft-grid cursor-crosshair select-none"
             >
               {baselineImageUrl ? (
                 <img
@@ -537,10 +530,10 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                 />
               ) : (
                 <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
-                  <MapPin className="w-7 h-7 text-[#556050] mb-2" />
-                  <p className="text-xs text-[#9CA396] max-w-sm">
-                    Run a Pre-Work Workspace Scan above to load your real room photo here — or click
-                    anywhere on this grid right now to define normalized camera zones.
+                  <MapPin className="w-6 h-6 text-[#868B82] mb-2" />
+                  <p className="text-xs text-[#6F736B] max-w-sm">
+                    Run a Workspace Scan above to load your real desk photo here — or click directly on
+                    this grid to map normalized zones.
                   </p>
                 </div>
               )}
@@ -560,7 +553,7 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                       <polygon
                         points={pts}
                         fill={z.color}
-                        fillOpacity={0.16}
+                        fillOpacity={0.18}
                         stroke={z.color}
                         strokeWidth={2.5}
                       />
@@ -568,7 +561,10 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                         <text
                           x={p0.x * 1000 + 8}
                           y={Math.max(22, p0.y * 562.5 + 20)}
-                          fill={z.color}
+                          fill="#161716"
+                          stroke="#FFFFFF"
+                          strokeWidth={3}
+                          paintOrder="stroke"
                           fontSize="14"
                           fontFamily="JetBrains Mono, monospace"
                           fontWeight="700"
@@ -586,9 +582,9 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                       points={drawingPoints
                         .map((p) => `${(p.x * 1000).toFixed(1)},${(p.y * 562.5).toFixed(1)}`)
                         .join(' ')}
-                      fill="#F59E0B"
-                      fillOpacity={0.22}
-                      stroke="#F59E0B"
+                      fill="#D8F738"
+                      fillOpacity={0.3}
+                      stroke="#161716"
                       strokeWidth={2.5}
                       strokeDasharray="6 4"
                     />
@@ -598,8 +594,8 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                         cx={p.x * 1000}
                         cy={p.y * 562.5}
                         r={6}
-                        fill="#F59E0B"
-                        stroke="#111311"
+                        fill="#D8F738"
+                        stroke="#161716"
                         strokeWidth={2}
                       />
                     ))}
@@ -607,82 +603,70 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
                 )}
               </svg>
             </div>
-            <p className="font-mono text-[11px] text-[#8E9688] mt-2">
-              Click 3+ points on the canvas to outline a zone. Current points: {drawingPoints.length}
-            </p>
           </div>
 
-          {/* Zone Form & Existing Zones List */}
           <div className="lg:col-span-5 flex flex-col gap-4">
             <form
               onSubmit={handleSaveZone}
-              className="rounded-xl border border-[#2E342B] bg-[#151814] p-4 space-y-3"
+              className="rounded-2xl border border-[#E4E6E0] bg-[#F7F7F4] p-4 space-y-3"
             >
-              <h3 className="font-display text-sm font-semibold text-[#F3F1EA]">
-                New Workspace Zone
-              </h3>
+              <h3 className="text-sm font-bold text-[#161716]">New Zone Polygon</h3>
               <input
                 value={zoneName}
                 onChange={(e) => setZoneName(e.target.value)}
                 placeholder="Zone name (e.g. Brown table beside the door)"
-                className="w-full bg-[#111311] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                className="w-full bg-white border border-[#DCDFD8] focus:border-[#161716] rounded-xl px-3 py-2 text-xs focus:outline-none"
               />
               <input
                 value={zoneNote}
                 onChange={(e) => setZoneNote(e.target.value)}
-                placeholder="Spatial landmark note (e.g. right edge near entrance)"
-                className="w-full bg-[#111311] border border-[#30362D] rounded-lg px-3 py-2 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+                placeholder="Landmark note (e.g. right edge near entrance)"
+                className="w-full bg-white border border-[#DCDFD8] focus:border-[#161716] rounded-xl px-3 py-2 text-xs focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={savingZone || !zoneName.trim() || drawingPoints.length < 3}
-                className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[#111311] font-semibold text-xs cursor-pointer transition"
+                className="w-full py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-35 text-white font-semibold text-xs cursor-pointer transition"
               >
                 {savingZone
-                  ? 'Saving Zone...'
+                  ? 'Saving...'
                   : drawingPoints.length < 3
-                    ? `Click ${3 - drawingPoints.length} more point(s) on canvas`
+                    ? `Click ${3 - drawingPoints.length} more corner(s)`
                     : 'Save Zone Polygon'}
               </button>
             </form>
 
             <div className="space-y-2 max-h-60 overflow-y-auto">
-              {zones.length === 0 ? (
-                <p className="text-xs text-[#889082] text-center py-6">
-                  No zones calibrated yet.
-                </p>
-              ) : (
-                zones.map((z) => (
-                  <motion.div
-                    key={z.id}
-                    initial={{ opacity: 0, x: 6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    className="rounded-xl border border-[#2C3229] bg-[#151814] px-3.5 py-2.5 flex items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-3 h-3 rounded-full shrink-0"
-                        style={{ backgroundColor: z.color }}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#F3F1EA] truncate">{z.name}</p>
-                        {z.landmarkNote && (
-                          <p className="text-[11px] text-[#8E9688] truncate">{z.landmarkNote}</p>
-                        )}
-                      </div>
+              {zones.map((z) => (
+                <motion.div
+                  key={z.id}
+                  initial={{ opacity: 0, x: 4 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  className="rounded-2xl border border-[#E4E6E0] bg-white px-3.5 py-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: z.color }}
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#161716] truncate">{z.name}</p>
+                      {z.landmarkNote && (
+                        <p className="text-[11px] text-[#6F736B] truncate">{z.landmarkNote}</p>
+                      )}
                     </div>
-                    <button
-                      onClick={async () => {
-                        await api.deleteZone(z.id);
-                        await onRefreshAll();
-                      }}
-                      className="text-[#788074] hover:text-rose-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </motion.div>
-                ))
-              )}
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await api.deleteZone(z.id);
+                      await onRefreshAll();
+                    }}
+                    className="text-[#868B82] hover:text-rose-600 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </motion.div>
+              ))}
             </div>
           </div>
         </div>

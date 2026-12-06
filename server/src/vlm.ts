@@ -18,6 +18,7 @@ export interface VlmVisionInput {
   zones: WorkspaceZone[];
   tools: ToolRecord[];
   changeBbox?: NormalizedBox | null;
+  cameraLabel?: string;
   userNote?: string;
 }
 
@@ -133,6 +134,10 @@ ${
       )}, h=${input.changeBbox.h.toFixed(2)}. Pay special attention to whether a tool was placed or picked up there.`
     : '';
 
+  const cameraHint = input.cameraLabel
+    ? `\nACTIVE CAMERA ANGLE: "${input.cameraLabel}". Reference this camera perspective naturally in your location description when helpful.`
+    : '';
+
   return `You are Tool Buddy, a spatial workshop observer that watches a user work so they never lose track of where they put their tools.
 
 ${scanBlock}
@@ -142,6 +147,7 @@ ${zoneLines}
 
 KNOWN USER TOOLS:
 ${toolLines}
+${cameraHint}
 ${motionHint}
 
 INSTRUCTIONS:
@@ -475,6 +481,127 @@ export async function analyzeWorkspaceScanWithOllama(
 
   const data = (await res.json()) as { message?: { content?: string } };
   return parseWorkspaceScanResponse(data.message?.content ?? '');
+}
+
+export interface VlmDiffOutput {
+  summary: string;
+  cleanupChecklist: string[];
+}
+
+const WORKSPACE_DIFF_SYSTEM_PROMPT = `You are Tool Buddy's Git-Style Workspace Diff Inspector.
+You are given TWO photos of the SAME workshop taken at different times:
+- IMAGE 1 = BEFORE (earlier baseline checkpoint)
+- IMAGE 2 = AFTER (later checkpoint)
+
+Compare them like "git diff" for a physical desk:
+1. Identify tools or items that were ADDED / placed out onto surfaces.
+2. Identify tools that MOVED from one spot to another.
+3. Identify tools that were REMOVED / put away.
+4. Provide a short practical cleanup checklist so the user can restore order quickly.
+
+Return ONLY strict JSON:
+{
+  "summary": "2-3 sentence summary of how the workspace changed between BEFORE and AFTER.",
+  "cleanupChecklist": [
+    "Return tweezers from the brown table beside the door to the center mat",
+    "Put soldering iron back in its stand"
+  ]
+}`;
+
+export async function compareCheckpointsWithHuggingFace(
+  hfToken: string,
+  hfModel: string,
+  fromDataUrl: string,
+  toDataUrl: string,
+  fromLabel: string,
+  toLabel: string
+): Promise<VlmDiffOutput> {
+  if (!hfToken) throw new Error('Hugging Face token is not configured.');
+  const res = await fetch('https://router.huggingface.co/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${hfToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: hfModel,
+      temperature: 0.2,
+      max_tokens: 700,
+      messages: [
+        { role: 'system', content: WORKSPACE_DIFF_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `Compare BEFORE ("${fromLabel}") vs AFTER ("${toLabel}") and return JSON diff summary + cleanup checklist.`,
+            },
+            { type: 'image_url', image_url: { url: fromDataUrl } },
+            { type: 'image_url', image_url: { url: toDataUrl } },
+          ],
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`HF diff error (${res.status}): ${errText.slice(0, 260)}`);
+  }
+  const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const parsed = extractJsonObject(data.choices?.[0]?.message?.content ?? '');
+  return {
+    summary:
+      typeof parsed?.summary === 'string' && parsed.summary.trim()
+        ? parsed.summary.trim()
+        : 'Visual workspace diff computed.',
+    cleanupChecklist: Array.isArray(parsed?.cleanupChecklist)
+      ? parsed!.cleanupChecklist.map((s) => String(s)).filter(Boolean)
+      : [],
+  };
+}
+
+export async function compareCheckpointsWithOllama(
+  ollamaUrl: string,
+  ollamaModel: string,
+  fromDataUrl: string,
+  toDataUrl: string,
+  fromLabel: string,
+  toLabel: string
+): Promise<VlmDiffOutput> {
+  const baseUrl = ollamaUrl.replace(/\/+$/, '');
+  const res = await fetch(`${baseUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: ollamaModel,
+      stream: false,
+      format: 'json',
+      options: { temperature: 0.2 },
+      messages: [
+        { role: 'system', content: WORKSPACE_DIFF_SYSTEM_PROMPT },
+        {
+          role: 'user',
+          content: `Compare BEFORE ("${fromLabel}") vs AFTER ("${toLabel}") and return JSON diff summary + cleanup checklist.`,
+          images: [stripDataUrlPrefix(fromDataUrl).base64, stripDataUrlPrefix(toDataUrl).base64],
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Ollama diff error (${res.status}): ${errText.slice(0, 260)}`);
+  }
+  const data = (await res.json()) as { message?: { content?: string } };
+  const parsed = extractJsonObject(data.message?.content ?? '');
+  return {
+    summary:
+      typeof parsed?.summary === 'string' && parsed.summary.trim()
+        ? parsed.summary.trim()
+        : 'Visual workspace diff computed.',
+    cleanupChecklist: Array.isArray(parsed?.cleanupChecklist)
+      ? parsed!.cleanupChecklist.map((s) => String(s)).filter(Boolean)
+      : [],
+  };
 }
 
 export async function testHuggingFaceConnection(hfToken: string): Promise<{

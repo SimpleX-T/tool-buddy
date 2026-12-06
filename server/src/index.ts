@@ -4,12 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   AnalyzeFrameResult,
+  DiffToolChange,
   EventSource,
   HealthStatus,
   NormalizedBox,
   NormalizedPoint,
   SettingsUpdatePayload,
   ToolAction,
+  WorkspaceDiffResult,
   WorkspaceScanFrame,
   WorkspaceScanLandmark,
 } from '../../shared/types';
@@ -21,6 +23,8 @@ import {
   analyzeWithOllama,
   analyzeWorkspaceScanWithHuggingFace,
   analyzeWorkspaceScanWithOllama,
+  compareCheckpointsWithHuggingFace,
+  compareCheckpointsWithOllama,
   testHuggingFaceConnection,
   testOllamaConnection,
 } from './vlm';
@@ -32,13 +36,14 @@ export function createApp(dbInstance?: ToolBuddyDB) {
   app.use('/api/*', cors());
 
   app.get('/api/health', async (c) => {
-    const [settings, tools, zones, events, models, scans] = await Promise.all([
+    const [settings, tools, zones, events, models, scans, checkpoints] = await Promise.all([
       db.getPublicSettings(),
       db.listTools(),
       db.listZones(),
       db.listEvents(500),
       db.listLocalModels(),
       db.listWorkspaceScans(),
+      db.listCheckpoints(200),
     ]);
     const health: HealthStatus = {
       ok: true,
@@ -50,6 +55,7 @@ export function createApp(dbInstance?: ToolBuddyDB) {
       eventCount: events.length,
       localModelCount: models.length,
       scanCount: scans.length,
+      checkpointCount: checkpoints.length,
     };
     return c.json(health);
   });
@@ -201,6 +207,17 @@ export function createApp(dbInstance?: ToolBuddyDB) {
       provider,
     });
 
+    // Automatically record a baseline checkpoint for Git-style Workspace Diff
+    if (savedFrames[0]?.imageUrl) {
+      await db.createCheckpoint({
+        label: `Baseline · ${scan.title}`,
+        cameraId: 'primary',
+        cameraLabel: savedFrames[0].angleLabel || 'Primary Camera',
+        snapshotUrl: savedFrames[0].imageUrl,
+        note: 'Auto-created from Pre-Work Workspace Scan',
+      });
+    }
+
     return c.json(
       {
         scan,
@@ -215,6 +232,171 @@ export function createApp(dbInstance?: ToolBuddyDB) {
   app.delete('/api/workspace/scans/:id', async (c) => {
     const ok = await db.deleteWorkspaceScan(c.req.param('id'));
     return c.json({ ok }, ok ? 200 : 404);
+  });
+
+  // ---- WORKSPACE DIFF CHECKPOINTS (Git-style temporal diff) ----
+  app.get('/api/workspace/checkpoints', async (c) => {
+    const limit = Number(c.req.query('limit')) || 60;
+    return c.json(await db.listCheckpoints(limit));
+  });
+
+  app.post('/api/workspace/checkpoints', async (c) => {
+    const body = (await c.req.json()) as {
+      label?: string;
+      cameraId?: string;
+      cameraLabel?: string;
+      imageDataUrl: string;
+      note?: string;
+    };
+    if (!body.imageDataUrl) {
+      return c.json({ error: 'imageDataUrl is required to save a workspace checkpoint.' }, 400);
+    }
+    const snapshotUrl = await db.saveImageBlob(body.imageDataUrl, 'chk');
+    const cp = await db.createCheckpoint({
+      label: body.label?.trim() || `Checkpoint ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+      cameraId: body.cameraId || 'primary',
+      cameraLabel: body.cameraLabel || 'Main Camera',
+      snapshotUrl,
+      note: body.note || '',
+    });
+    return c.json(cp, 201);
+  });
+
+  app.delete('/api/workspace/checkpoints/:id', async (c) => {
+    const ok = await db.deleteCheckpoint(c.req.param('id'));
+    return c.json({ ok }, ok ? 200 : 404);
+  });
+
+  app.post('/api/workspace/diff', async (c) => {
+    const body = (await c.req.json()) as {
+      fromId: string;
+      toId: string;
+      useVlm?: boolean;
+    };
+    const [fromCp, toCp] = await Promise.all([
+      db.getCheckpoint(body.fromId),
+      db.getCheckpoint(body.toId),
+    ]);
+    if (!fromCp || !toCp) {
+      return c.json({ error: 'Both checkpoints must exist to compute a workspace diff.' }, 404);
+    }
+
+    // Deterministic Git-style tool ledger diff between the two checkpoints
+    const fromMap = new Map(fromCp.toolsSnapshot.map((t) => [t.toolName.toLowerCase(), t]));
+    const toMap = new Map(toCp.toolsSnapshot.map((t) => [t.toolName.toLowerCase(), t]));
+    const changes: DiffToolChange[] = [];
+
+    for (const [key, toTool] of toMap.entries()) {
+      const fromTool = fromMap.get(key);
+      if (!fromTool) {
+        changes.push({
+          type: 'added',
+          toolName: toTool.toolName,
+          fromLocation: null,
+          toLocation: toTool.location,
+          fromBox: null,
+          toBox: toTool.bbox,
+        });
+      } else if (fromTool.location.toLowerCase() !== toTool.location.toLowerCase()) {
+        changes.push({
+          type: 'moved',
+          toolName: toTool.toolName,
+          fromLocation: fromTool.location,
+          toLocation: toTool.location,
+          fromBox: fromTool.bbox,
+          toBox: toTool.bbox,
+        });
+      } else {
+        changes.push({
+          type: 'unchanged',
+          toolName: toTool.toolName,
+          fromLocation: fromTool.location,
+          toLocation: toTool.location,
+          fromBox: fromTool.bbox,
+          toBox: toTool.bbox,
+        });
+      }
+    }
+
+    for (const [key, fromTool] of fromMap.entries()) {
+      if (!toMap.has(key)) {
+        changes.push({
+          type: 'removed',
+          toolName: fromTool.toolName,
+          fromLocation: fromTool.location,
+          toLocation: null,
+          fromBox: fromTool.bbox,
+          toBox: null,
+        });
+      }
+    }
+
+    const added = changes.filter((ch) => ch.type === 'added');
+    const moved = changes.filter((ch) => ch.type === 'moved');
+    const removed = changes.filter((ch) => ch.type === 'removed');
+
+    let summary =
+      added.length + moved.length + removed.length === 0
+        ? `No tracked tool shifts between #${fromCp.shortHash} and #${toCp.shortHash}. Use Visual Pixel Heatmap or VLM Diff for visual clutter checks.`
+        : `Diff #${fromCp.shortHash} → #${toCp.shortHash}: +${added.length} placed out, ~${moved.length} moved, -${removed.length} put away.`;
+
+    let cleanupChecklist: string[] = [
+      ...added.map((a) => `Put away ${a.toolName} (currently ${a.toLocation})`),
+      ...moved.map((m) => `Return ${m.toolName} from ${m.toLocation} back to ${m.fromLocation}`),
+    ];
+    let provider: 'huggingface' | 'ollama' | 'local-diff' = 'local-diff';
+
+    if (body.useVlm) {
+      const [settings, hfToken, fromBlob, toBlob] = await Promise.all([
+        db.getPublicSettings(),
+        db.getSecretHfToken(),
+        db.getBlob(fromCp.snapshotUrl),
+        db.getBlob(toCp.snapshotUrl),
+      ]);
+      if (fromBlob && toBlob) {
+        const fromDataUrl = `data:${fromBlob.contentType};base64,${fromBlob.buffer.toString('base64')}`;
+        const toDataUrl = `data:${toBlob.contentType};base64,${toBlob.buffer.toString('base64')}`;
+        try {
+          if (settings.providerMode === 'ollama') {
+            const vlm = await compareCheckpointsWithOllama(
+              settings.ollamaUrl,
+              settings.ollamaModel,
+              fromDataUrl,
+              toDataUrl,
+              fromCp.label,
+              toCp.label
+            );
+            summary = vlm.summary;
+            if (vlm.cleanupChecklist.length > 0) cleanupChecklist = vlm.cleanupChecklist;
+            provider = 'ollama';
+          } else if (hfToken) {
+            const vlm = await compareCheckpointsWithHuggingFace(
+              hfToken,
+              settings.hfModel,
+              fromDataUrl,
+              toDataUrl,
+              fromCp.label,
+              toCp.label
+            );
+            summary = vlm.summary;
+            if (vlm.cleanupChecklist.length > 0) cleanupChecklist = vlm.cleanupChecklist;
+            provider = 'huggingface';
+          }
+        } catch {
+          // keep deterministic local diff summary
+        }
+      }
+    }
+
+    const result: WorkspaceDiffResult = {
+      fromCheckpoint: fromCp,
+      toCheckpoint: toCp,
+      changes,
+      summary,
+      provider,
+      cleanupChecklist,
+    };
+    return c.json(result);
   });
 
   // ---- WORKSPACE ZONES ----
@@ -346,6 +528,7 @@ export function createApp(dbInstance?: ToolBuddyDB) {
       imageDataUrl: string;
       providerOverride?: 'huggingface' | 'ollama';
       changeBbox?: NormalizedBox | null;
+      cameraLabel?: string;
       userNote?: string;
     };
 
@@ -373,6 +556,7 @@ export function createApp(dbInstance?: ToolBuddyDB) {
       zones,
       tools,
       changeBbox: body.changeBbox ?? null,
+      cameraLabel: body.cameraLabel,
       userNote: body.userNote,
     };
 

@@ -49,6 +49,45 @@ export interface WorkspaceScan {
   createdAt: string;
 }
 
+export interface CheckpointToolState {
+  toolId: string;
+  toolName: string;
+  location: string;
+  zoneName: string | null;
+  action: ToolAction | null;
+  bbox: NormalizedBox | null;
+}
+
+export interface WorkspaceCheckpoint {
+  id: string;
+  shortHash: string;
+  label: string;
+  cameraId: string;
+  cameraLabel: string;
+  snapshotUrl: string;
+  toolsSnapshot: CheckpointToolState[];
+  note: string;
+  createdAt: string;
+}
+
+export interface DiffToolChange {
+  type: 'added' | 'moved' | 'removed' | 'unchanged';
+  toolName: string;
+  fromLocation: string | null;
+  toLocation: string | null;
+  fromBox: NormalizedBox | null;
+  toBox: NormalizedBox | null;
+}
+
+export interface WorkspaceDiffResult {
+  fromCheckpoint: WorkspaceCheckpoint;
+  toCheckpoint: WorkspaceCheckpoint;
+  changes: DiffToolChange[];
+  summary: string;
+  provider: 'huggingface' | 'ollama' | 'local-diff';
+  cleanupChecklist: string[];
+}
+
 export interface ToolRecord {
   id: string;
   name: string;
@@ -74,6 +113,7 @@ export interface SightingEvent {
   locationDescription: string;
   zoneId: string | null;
   zoneName: string | null;
+  cameraLabel?: string | null;
   confidence: number;
   source: EventSource;
   snapshotUrl: string | null;
@@ -131,6 +171,7 @@ export interface PublicSettings {
   ollamaUrl: string;
   ollamaModel: string;
   watchIntervalSec: number;
+  checkpointIntervalMin: number;
   motionThreshold: number;
   settleDelayMs: number;
   voiceReplyEnabled: boolean;
@@ -144,6 +185,7 @@ export interface SettingsUpdatePayload {
   ollamaUrl?: string;
   ollamaModel?: string;
   watchIntervalSec?: number;
+  checkpointIntervalMin?: number;
   motionThreshold?: number;
   settleDelayMs?: number;
   voiceReplyEnabled?: boolean;
@@ -176,15 +218,6 @@ export interface RecallAnswer {
   createdAt: string;
 }
 
-export interface QaMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  provider?: 'huggingface' | 'ollama' | 'local-memory';
-  matchedEvents?: SightingEvent[];
-  createdAt: string;
-}
-
 export interface HealthStatus {
   ok: boolean;
   storageDriver: 'postgres' | 'sqlite';
@@ -195,4 +228,5 @@ export interface HealthStatus {
   eventCount: number;
   localModelCount: number;
   scanCount: number;
+  checkpointCount: number;
 }

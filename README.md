@@ -5,6 +5,9 @@ Camera-powered spatial workshop memory assistant. Tool Buddy watches you while y
 ## Features
 
 - **Pre-Work Workspace Scanner**: Capture 2–6 angles of your room before starting so the model learns furniture and landmarks (*"brown table beside the door"*, *"soldering mat"*, *"pegboard"*).
+- **Multi-Camera Coverage**: Connect multiple USB/built-in webcams simultaneously, plus phone/IP camera streams or photo feeds, each with independent motion-settle tracking and custom angle labels.
+- **Git-Style Workspace Diff**: Automatic interval checkpoints (`#hash` commits) with an interactive Wipe Slider, Pixel Change Heatmap, Side-by-Side split, `+ / ~ / -` tool movement changelog, and AI visual cleanup checklist.
+- **Interactive App Walkthrough**: First-visit and on-demand 5-step guided tour explaining every workflow clearly.
 - **Interactive Workspace Zones**: Draw custom polygon zones directly over your room scan so both online VLMs and local models know exact named locations.
 - **4 Vision & Recall Modes**:
   1. **Hybrid (Recommended)**: Local motion-settle detection isolates where you put something down, then calls Hugging Face VLM once to identify the tool and location.

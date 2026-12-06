@@ -14,10 +14,12 @@ import type {
   ToolAction,
   ToolRecord,
   TrainingSample,
+  WorkspaceCheckpoint,
   WorkspaceScan,
   WorkspaceScanFrame,
   WorkspaceScanLandmark,
   WorkspaceZone,
+  CheckpointToolState,
 } from '../../shared/types';
 import { DATA_DIR, ensureStorageDirs, stripDataUrlPrefix } from './storage';
 
@@ -217,6 +219,20 @@ export class ToolBuddyDB {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS workspace_checkpoints (
+        id TEXT PRIMARY KEY,
+        short_hash TEXT NOT NULL,
+        label TEXT NOT NULL,
+        camera_id TEXT NOT NULL DEFAULT 'primary',
+        camera_label TEXT NOT NULL DEFAULT 'Main Camera',
+        snapshot_url TEXT NOT NULL,
+        tools_snapshot_json TEXT NOT NULL DEFAULT '[]',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_checkpoints_created_at ON workspace_checkpoints(created_at DESC);
+
       CREATE TABLE IF NOT EXISTS tools (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -289,6 +305,7 @@ export class ToolBuddyDB {
       ollamaUrl: process.env.OLLAMA_URL ?? 'http://localhost:11434',
       ollamaModel: process.env.OLLAMA_MODEL ?? 'qwen2.5vl:3b',
       watchIntervalSec: '6',
+      checkpointIntervalMin: '10',
       motionThreshold: '16',
       settleDelayMs: '1400',
       voiceReplyEnabled: 'false',
@@ -377,6 +394,7 @@ export class ToolBuddyDB {
       ollamaUrl: (await this.getSettingRaw('ollamaUrl')) || 'http://localhost:11434',
       ollamaModel: (await this.getSettingRaw('ollamaModel')) || 'qwen2.5vl:3b',
       watchIntervalSec: Number(await this.getSettingRaw('watchIntervalSec')) || 6,
+      checkpointIntervalMin: Number(await this.getSettingRaw('checkpointIntervalMin')) || 10,
       motionThreshold: Number(await this.getSettingRaw('motionThreshold')) || 16,
       settleDelayMs: Number(await this.getSettingRaw('settleDelayMs')) || 1400,
       voiceReplyEnabled: (await this.getSettingRaw('voiceReplyEnabled')) === 'true',
@@ -396,6 +414,12 @@ export class ToolBuddyDB {
       await this.setSettingRaw(
         'watchIntervalSec',
         String(Math.max(2, Math.min(120, payload.watchIntervalSec)))
+      );
+    }
+    if (payload.checkpointIntervalMin !== undefined) {
+      await this.setSettingRaw(
+        'checkpointIntervalMin',
+        String(Math.max(1, Math.min(120, payload.checkpointIntervalMin)))
       );
     }
     if (payload.motionThreshold !== undefined) {
@@ -488,6 +512,95 @@ export class ToolBuddyDB {
       }
     }
     const res = await this.driver.run('DELETE FROM workspace_scans WHERE id = $1', [id]);
+    return res.changes > 0;
+  }
+
+  // ---- WORKSPACE DIFF CHECKPOINTS ----
+  public async listCheckpoints(limit = 50): Promise<WorkspaceCheckpoint[]> {
+    await this.ready();
+    const rows = await this.driver.all(
+      'SELECT * FROM workspace_checkpoints ORDER BY created_at ASC LIMIT $1',
+      [limit]
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      shortHash: String(row.short_hash),
+      label: String(row.label),
+      cameraId: String(row.camera_id || 'primary'),
+      cameraLabel: String(row.camera_label || 'Main Camera'),
+      snapshotUrl: String(row.snapshot_url),
+      toolsSnapshot: JSON.parse(String(row.tools_snapshot_json || '[]')) as CheckpointToolState[],
+      note: String(row.note || ''),
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  public async getCheckpoint(id: string): Promise<WorkspaceCheckpoint | null> {
+    const all = await this.listCheckpoints(200);
+    return all.find((c) => c.id === id) ?? null;
+  }
+
+  public async createCheckpoint(input: {
+    label: string;
+    cameraId?: string;
+    cameraLabel?: string;
+    snapshotUrl: string;
+    note?: string;
+  }): Promise<WorkspaceCheckpoint> {
+    await this.ready();
+    const id = createId('chk');
+    const shortHash = crypto.randomBytes(3).toString('hex');
+    const createdAt = new Date().toISOString();
+
+    const [tools, zones] = await Promise.all([this.listTools(), this.listZones()]);
+    const zoneById = new Map(zones.map((z) => [z.id, z.name]));
+
+    const toolsSnapshot: CheckpointToolState[] = tools
+      .filter((t) => t.lastSeenLocation)
+      .map((t) => ({
+        toolId: t.id,
+        toolName: t.name,
+        location: t.lastSeenLocation!,
+        zoneName: t.lastSeenZoneId ? zoneById.get(t.lastSeenZoneId) ?? null : null,
+        action: t.lastAction,
+        bbox: t.lastBbox,
+      }));
+
+    await this.driver.run(
+      `INSERT INTO workspace_checkpoints (
+        id, short_hash, label, camera_id, camera_label, snapshot_url, tools_snapshot_json, note, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        id,
+        shortHash,
+        input.label.trim() || 'Workspace Snapshot',
+        input.cameraId || 'primary',
+        input.cameraLabel || 'Main Camera',
+        input.snapshotUrl,
+        JSON.stringify(toolsSnapshot),
+        (input.note || '').trim(),
+        createdAt,
+      ]
+    );
+
+    return {
+      id,
+      shortHash,
+      label: input.label.trim() || 'Workspace Snapshot',
+      cameraId: input.cameraId || 'primary',
+      cameraLabel: input.cameraLabel || 'Main Camera',
+      snapshotUrl: input.snapshotUrl,
+      toolsSnapshot,
+      note: (input.note || '').trim(),
+      createdAt,
+    };
+  }
+
+  public async deleteCheckpoint(id: string): Promise<boolean> {
+    await this.ready();
+    const cp = await this.getCheckpoint(id);
+    if (cp) await this.deleteBlobByUrl(cp.snapshotUrl);
+    const res = await this.driver.run('DELETE FROM workspace_checkpoints WHERE id = $1', [id]);
     return res.changes > 0;
   }
 

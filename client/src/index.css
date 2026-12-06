@@ -2,28 +2,29 @@
 
 @layer base {
   :root {
-    --bg-canvas: #111311;
-    --bg-panel: #191c18;
-    --bg-recessed: #222620;
-    --border-hairline: #30352d;
-    --accent-amber: #f59e0b;
-    --accent-orange: #ea580c;
-    --accent-phosphor: #4ade80;
-    --text-primary: #f3f1ea;
-    --text-muted: #9ca396;
+    --bg-canvas: #ecece8;
+    --bg-surface: #ffffff;
+    --bg-subtle: #f5f5f2;
+    --bg-obsidian: #161716;
+    --border-hairline: #e2e4de;
+    --accent-lime: #d8f738;
+    --text-ink: #161716;
+    --text-muted: #6f736b;
   }
 
   body {
-    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-canvas);
-    color: var(--text-primary);
+    color: var(--text-ink);
     background-image:
-      radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.06), transparent 42%),
-      radial-gradient(circle at 88% 12%, rgba(74, 222, 128, 0.04), transparent 36%);
+      radial-gradient(circle at 8% 0%, rgba(255, 255, 255, 0.85), transparent 46%),
+      radial-gradient(circle at 92% 100%, rgba(216, 247, 56, 0.12), transparent 42%);
+    min-height: 100vh;
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: 'Space Grotesk', sans-serif;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: -0.02em;
   }
 
   code, pre, .font-mono {
@@ -31,31 +32,53 @@
   }
 }
 
-.bench-grid {
+.bento-card {
+  background: #ffffff;
+  border: 1px solid #e2e4de;
+  border-radius: 24px;
+  box-shadow: 0 4px 20px rgba(22, 23, 22, 0.035);
+}
+
+.bento-obsidian {
+  background: #161716;
+  color: #ffffff;
+  border: 1px solid #262825;
+  border-radius: 24px;
+  box-shadow: 0 14px 36px rgba(22, 23, 22, 0.16);
+}
+
+.bento-dashed {
+  background: rgba(255, 255, 255, 0.45);
+  border: 1.5px dashed #c8ccc3;
+  border-radius: 24px;
+}
+
+.soft-grid {
   background-image:
-    linear-gradient(to right, rgba(243, 241, 234, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(243, 241, 234, 0.035) 1px, transparent 1px);
-  background-size: 28px 28px;
+    linear-gradient(to right, rgba(22, 23, 22, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 23, 22, 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-.instrument-card {
-  background: linear-gradient(180deg, rgba(28, 31, 27, 0.94) 0%, rgba(21, 24, 20, 0.98) 100%);
-  border: 1px solid #2e342b;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+.dark-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
-/* Custom subtle scrollbars */
+/* Crisp light scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #141713;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333a30;
+  background: #d0d3cb;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4b5547;
+  background: #a9ada4;
 }

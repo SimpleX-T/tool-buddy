@@ -65,7 +65,6 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
   const [isBursting, setIsBursting] = useState(false);
   const [burstCount, setBurstCount] = useState(0);
 
-  // Training config & telemetry
   const [modelName, setModelName] = useState('My Workbench Model v1');
   const [epochs, setEpochs] = useState(24);
   const [preferMobileNet, setPreferMobileNet] = useState(true);
@@ -76,7 +75,6 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
   const [trainHistory, setTrainHistory] = useState<TrainingHistoryPoint[]>([]);
   const [trainError, setTrainError] = useState<string | null>(null);
 
-  // Live inference test
   const [testPredictions, setTestPredictions] = useState<LocalPrediction[]>([]);
   const [isTesting, setIsTesting] = useState(false);
 
@@ -192,18 +190,14 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
         },
       });
 
-      setTrainStatus('Saving trained model weights to database...');
+      setTrainStatus('Saving model weights to database...');
       setTrainProgress(96);
 
-      const saved = await api.saveLocalModel({
-        ...metadata,
-        weightsPayload,
-      });
-
+      const saved = await api.saveLocalModel({ ...metadata, weightsPayload });
       await localClassifier.loadSavedModel(saved, weightsPayload as SerializedWeightsPayload);
       setTrainProgress(100);
       setTrainStatus(
-        `Model "${saved.name}" trained & activated (${(saved.finalAccuracy * 100).toFixed(1)}% accuracy).`
+        `Model "${saved.name}" trained & active (${(saved.finalAccuracy * 100).toFixed(1)}% accuracy).`
       );
       await onActivateModel(saved);
       await onRefreshAll();
@@ -217,7 +211,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
   const handleTestLive = async () => {
     if (!videoRef.current || !isStreaming) return;
     if (!localClassifier.isLoaded()) {
-      setTrainError('Train or load a saved local model first.');
+      setTrainError('Train or load a local model first.');
       return;
     }
     setIsTesting(true);
@@ -231,16 +225,16 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-      {/* COLUMN 1 (3 cols): TOOL & ZONE CLASSES */}
-      <div className="xl:col-span-3 space-y-4">
-        <div className="instrument-card rounded-2xl p-4 space-y-4">
+      {/* COL 1: DATASET CLASSES */}
+      <div className="xl:col-span-3">
+        <div className="bento-card p-4 space-y-4">
           <div>
-            <h2 className="font-display text-sm font-bold text-[#F3F1EA] flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-extrabold text-[#161716] flex items-center gap-2">
+              <Wrench className="w-4 h-4" />
               Training Classes
             </h2>
-            <p className="text-[11px] text-[#8E9688] mt-0.5">
-              Add your tools & capture 4+ photos each from different angles.
+            <p className="text-xs text-[#6F736B] mt-0.5">
+              Add tools and capture 4+ angles each.
             </p>
           </div>
 
@@ -248,27 +242,27 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             <input
               value={newToolName}
               onChange={(e) => setNewToolName(e.target.value)}
-              placeholder="Add tool (e.g. Tweezers)"
-              className="w-full bg-[#131612] border border-[#30362D] rounded-lg px-3 py-1.5 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+              placeholder="Tool name (e.g. Tweezers)"
+              className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs focus:outline-none"
             />
             <input
               value={newToolAliases}
               onChange={(e) => setNewToolAliases(e.target.value)}
-              placeholder="Aliases (optional: forceps, pincer)"
-              className="w-full bg-[#131612] border border-[#30362D] rounded-lg px-3 py-1.5 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
+              placeholder="Aliases (optional)"
+              className="w-full bg-[#F5F5F2] border border-[#E2E4DE] focus:border-[#161716] focus:bg-white rounded-xl px-3 py-2 text-xs focus:outline-none"
             />
             <button
               type="submit"
               disabled={!newToolName.trim()}
-              className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[#111311] text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+              className="w-full py-2 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-35 text-white text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              Add Tool Class
+              Add Class
             </button>
           </form>
 
-          <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-1">
-            <p className="font-mono text-[10px] uppercase text-[#7E8778] pt-1">
+          <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-1">
+            <p className="font-mono text-[10px] uppercase text-[#868B82] pt-1">
               Tools ({tools.length})
             </p>
             {tools.map((tool) => {
@@ -278,21 +272,23 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                 <button
                   key={tool.id}
                   onClick={() => setSelectedTarget({ kind: 'tool', id: tool.id, name: tool.name })}
-                  className={`w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition ${
+                  className={`w-full text-left px-3 py-2 rounded-2xl border flex items-center justify-between gap-2 cursor-pointer transition ${
                     isSelected
-                      ? 'bg-amber-500/15 border-amber-500/50 text-[#FEF3C7]'
-                      : 'bg-[#151814] border-[#2A3027] text-[#D2D5CC] hover:border-[#3D4639]'
+                      ? 'bg-[#161716] border-[#161716] text-white'
+                      : 'bg-[#FAFAF8] border-[#E6E8E2] text-[#161716] hover:border-[#161716]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: tool.color }} />
-                    <span className="text-xs font-medium truncate">{tool.name}</span>
+                    <span className="text-xs font-semibold truncate">{tool.name}</span>
                   </div>
                   <span
-                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
-                      count >= 4
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-[#222620] text-[#9CA396]'
+                    className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                      isSelected
+                        ? 'bg-[#D8F738] text-[#161716]'
+                        : count >= 4
+                          ? 'bg-[#E7F4E8] text-emerald-900'
+                          : 'bg-[#ECEEE8] text-[#6F736B]'
                     }`}
                   >
                     {count}
@@ -303,8 +299,8 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
 
             {zones.length > 0 && (
               <>
-                <p className="font-mono text-[10px] uppercase text-[#7E8778] pt-3">
-                  Workspace Landmarks ({zones.length})
+                <p className="font-mono text-[10px] uppercase text-[#868B82] pt-3">
+                  Zones ({zones.length})
                 </p>
                 {zones.map((zone) => {
                   const count = samples.filter(
@@ -318,20 +314,14 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                       onClick={() =>
                         setSelectedTarget({ kind: 'zone', id: zone.id, name: zone.name })
                       }
-                      className={`w-full text-left px-3 py-2 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition ${
+                      className={`w-full text-left px-3 py-2 rounded-2xl border flex items-center justify-between gap-2 cursor-pointer transition ${
                         isSelected
-                          ? 'bg-amber-500/15 border-amber-500/50 text-[#FEF3C7]'
-                          : 'bg-[#151814] border-[#2A3027] text-[#D2D5CC] hover:border-[#3D4639]'
+                          ? 'bg-[#161716] border-[#161716] text-white'
+                          : 'bg-[#FAFAF8] border-[#E6E8E2] text-[#161716] hover:border-[#161716]'
                       }`}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-sm shrink-0"
-                          style={{ backgroundColor: zone.color }}
-                        />
-                        <span className="text-xs font-medium truncate">{zone.name}</span>
-                      </div>
-                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#222620] text-[#9CA396]">
+                      <span className="text-xs font-semibold truncate">{zone.name}</span>
+                      <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#ECEEE8] text-[#4A4E47]">
                         {count}
                       </span>
                     </button>
@@ -343,31 +333,31 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
         </div>
       </div>
 
-      {/* COLUMN 2 (5 cols): LIVE SAMPLE CAPTURE & GALLERY */}
-      <div className="xl:col-span-5 space-y-4">
-        <div className="instrument-card rounded-2xl p-4 space-y-4">
+      {/* COL 2: LIVE CAPTURE STAGE */}
+      <div className="xl:col-span-5">
+        <div className="bento-card p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <span className="font-mono text-[10px] uppercase text-amber-400">
-                CAPTURING SAMPLES FOR
+              <span className="font-mono text-[10px] uppercase tracking-wider text-[#6F736B]">
+                Capturing samples for
               </span>
-              <h3 className="font-display text-base font-bold text-[#F3F1EA]">
-                {effectiveTarget ? effectiveTarget.name : 'Create a Tool Class First'}
+              <h3 className="text-base font-extrabold text-[#161716]">
+                {effectiveTarget ? effectiveTarget.name : 'Create a tool class first'}
               </h3>
             </div>
             <div className="flex items-center gap-1.5">
               {!isStreaming ? (
                 <button
                   onClick={() => void startCamera()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111311] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-3.5 h-3.5 text-[#D8F738]" />
                   Camera
                 </button>
               ) : (
                 <button
                   onClick={stopCamera}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#222620] border border-[#343B31] text-xs text-[#C8CBC2] cursor-pointer"
+                  className="px-3 py-1.5 rounded-full bg-[#F5F5F2] text-xs font-semibold text-[#161716] cursor-pointer"
                 >
                   Stop
                 </button>
@@ -375,9 +365,9 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={!effectiveTarget}
-                className="px-3 py-1.5 rounded-lg bg-[#222620] hover:bg-[#2C3229] disabled:opacity-40 border border-[#343B31] text-xs text-[#F3F1EA] flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-[#F5F5F2] hover:bg-[#E7E9E3] disabled:opacity-40 text-xs font-semibold text-[#161716] flex items-center gap-1.5 cursor-pointer"
               >
-                <ImageUp className="w-3.5 h-3.5 text-amber-400" />
+                <ImageUp className="w-3.5 h-3.5" />
                 Upload
               </button>
               <input
@@ -391,7 +381,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             </div>
           </div>
 
-          <div className="relative aspect-video rounded-xl overflow-hidden border border-[#30362D] bg-[#0B0D0B] bench-grid">
+          <div className="relative aspect-video rounded-[20px] overflow-hidden border border-[#E2E4DE] bg-[#F7F7F4] soft-grid">
             <video
               ref={videoRef}
               playsInline
@@ -400,12 +390,12 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             />
             {!isStreaming && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-5 text-center">
-                <Camera className="w-7 h-7 text-[#556050] mb-2" />
-                <p className="text-xs text-[#9CA396] max-w-xs">
-                  Hold your tool in front of the camera and use <strong>Burst 5x</strong> while slowly
-                  rotating it — or upload photos from your device.
+                <Camera className="w-7 h-7 text-[#868B82] mb-2" />
+                <p className="text-xs text-[#6F736B] max-w-xs">
+                  Hold your tool in front of the camera and click <strong>Burst 5x</strong> while
+                  rotating it — or upload photos.
                 </p>
-                {cameraError && <p className="text-xs text-rose-400 mt-2">{cameraError}</p>}
+                {cameraError && <p className="text-xs text-rose-600 mt-2">{cameraError}</p>}
               </div>
             )}
 
@@ -414,14 +404,14 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => void captureOneSample()}
-                    className="px-3 py-1.5 rounded-lg bg-[#141713]/90 hover:bg-[#1E231D] border border-amber-500/50 text-amber-300 text-xs font-semibold cursor-pointer backdrop-blur-sm"
+                    className="px-3.5 py-1.5 rounded-full bg-white/95 hover:bg-white text-[#161716] text-xs font-bold cursor-pointer shadow"
                   >
-                    Snap 1 Photo
+                    Snap 1
                   </button>
                   <button
                     onClick={() => void handleBurstCapture()}
                     disabled={isBursting}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-[#111311] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-[#D8F738] hover:bg-[#cae92b] text-[#161716] text-xs font-bold flex items-center gap-1 cursor-pointer shadow"
                   >
                     <Zap className="w-3.5 h-3.5" />
                     {isBursting ? `Burst ${burstCount}/5...` : 'Burst 5x'}
@@ -432,7 +422,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                   <button
                     onClick={() => void handleTestLive()}
                     disabled={isTesting}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500/90 hover:bg-emerald-400 text-[#0B120D] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-full bg-[#161716] text-[#D8F738] text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <FlaskConical className="w-3.5 h-3.5" />
                     Test Live
@@ -442,16 +432,15 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             )}
           </div>
 
-          {/* Live Test Predictions */}
           {testPredictions.length > 0 && (
-            <div className="rounded-xl border border-emerald-500/35 bg-emerald-950/20 p-3 space-y-2">
+            <div className="rounded-2xl bg-[#161716] text-white p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] uppercase text-emerald-300">
-                  Live Local Model Prediction
+                <span className="font-mono text-[10px] uppercase text-[#D8F738]">
+                  Live Local Inference
                 </span>
                 <button
                   onClick={() => setTestPredictions([])}
-                  className="text-[11px] text-[#8E9688] hover:text-white cursor-pointer"
+                  className="text-[11px] text-white/60 hover:text-white cursor-pointer"
                 >
                   Clear
                 </button>
@@ -459,14 +448,14 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
               {testPredictions.map((p) => (
                 <div key={`${p.kind}-${p.classId}`} className="space-y-1">
                   <div className="flex justify-between text-xs">
-                    <span className="text-[#F3F1EA] font-medium">{p.name}</span>
-                    <span className="font-mono text-emerald-300">
+                    <span className="font-semibold">{p.name}</span>
+                    <span className="font-mono text-[#D8F738]">
                       {(p.confidence * 100).toFixed(1)}%
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[#1C231D] overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                     <div
-                      className="h-full bg-emerald-400 rounded-full"
+                      className="h-full bg-[#D8F738] rounded-full"
                       style={{ width: `${Math.round(p.confidence * 100)}%` }}
                     />
                   </div>
@@ -475,26 +464,25 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             </div>
           )}
 
-          {/* Sample Gallery for Selected Class */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <span className="font-mono text-[11px] uppercase text-[#8E9688]">
-                Samples for {effectiveTarget?.name ?? '—'} ({targetSamples.length})
+              <span className="font-mono text-[10px] uppercase text-[#6F736B]">
+                Samples ({targetSamples.length})
               </span>
-              <span className="font-mono text-[10px] text-[#7E8778]">
-                Total dataset: {samples.length} photos across {distinctClassesReady} classes
+              <span className="font-mono text-[10px] text-[#868B82]">
+                {samples.length} total · {distinctClassesReady} classes ready
               </span>
             </div>
             {targetSamples.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[#30362D] bg-[#141713] p-5 text-center text-xs text-[#889082]">
-                No photos captured for this class yet. Aim for 4–8 varied angles.
+              <div className="bento-dashed p-5 text-center text-xs text-[#868B82]">
+                No photos yet for this class. Capture 4–8 angles.
               </div>
             ) : (
               <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 max-h-44 overflow-y-auto pr-1">
                 {targetSamples.map((s) => (
                   <div
                     key={s.id}
-                    className="relative aspect-square rounded-lg overflow-hidden border border-[#30362D] bg-black group"
+                    className="relative aspect-square rounded-xl overflow-hidden border border-[#E2E4DE] group"
                   >
                     <img src={s.imageUrl} alt={s.targetName} className="w-full h-full object-cover" />
                     <button
@@ -502,7 +490,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                         await api.deleteSample(s.id);
                         await onRefreshAll();
                       }}
-                      className="absolute top-1 right-1 p-1 rounded bg-black/80 text-rose-300 opacity-0 group-hover:opacity-100 cursor-pointer"
+                      className="absolute top-1 right-1 p-1 rounded-full bg-[#161716]/80 text-white opacity-0 group-hover:opacity-100 cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -514,19 +502,18 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
         </div>
       </div>
 
-      {/* COLUMN 3 (4 cols): NEURAL TRAINER & SAVED LOCAL MODELS */}
+      {/* COL 3: NEURAL TRAINER & SAVED MODELS */}
       <div className="xl:col-span-4 space-y-4">
-        <div className="instrument-card rounded-2xl p-4 space-y-4">
+        <div className="bento-obsidian p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-[#F3F1EA] flex items-center gap-2">
-              <Brain className="w-4 h-4 text-amber-400" />
+            <h2 className="text-sm font-bold flex items-center gap-2">
+              <Brain className="w-4 h-4 text-[#D8F738]" />
               On-Device Neural Trainer
             </h2>
             <a
               href="/api/training/export"
               download="tool-buddy-vlm-dataset.jsonl"
-              className="px-2.5 py-1 rounded-lg bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-[11px] font-mono text-amber-300 flex items-center gap-1"
-              title="Export labeled dataset for LoRA / Hugging Face fine-tuning"
+              className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-mono text-[#D8F738] flex items-center gap-1"
             >
               <Download className="w-3 h-3" />
               Export JSONL
@@ -534,20 +521,15 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
           </div>
 
           <div className="space-y-3">
-            <div>
-              <label className="block font-mono text-[10px] uppercase text-[#8E9688] mb-1">
-                Model Name
-              </label>
-              <input
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                className="w-full bg-[#131612] border border-[#30362D] rounded-lg px-3 py-1.5 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
-              />
-            </div>
+            <input
+              value={modelName}
+              onChange={(e) => setModelName(e.target.value)}
+              className="w-full bg-white/10 border border-white/15 focus:border-[#D8F738] rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+            />
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-mono text-[10px] uppercase text-[#8E9688] mb-1">
+                <label className="block font-mono text-[10px] uppercase text-white/60 mb-1">
                   Epochs: {epochs}
                 </label>
                 <input
@@ -557,30 +539,34 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                   step={2}
                   value={epochs}
                   onChange={(e) => setEpochs(Number(e.target.value))}
-                  className="w-full accent-amber-500"
+                  className="w-full accent-[#D8F738]"
                 />
               </div>
               <div>
-                <label className="block font-mono text-[10px] uppercase text-[#8E9688] mb-1">
+                <label className="block font-mono text-[10px] uppercase text-white/60 mb-1">
                   Backbone
                 </label>
                 <select
                   value={preferMobileNet ? 'mobilenet' : 'offline'}
                   onChange={(e) => setPreferMobileNet(e.target.value === 'mobilenet')}
-                  className="w-full bg-[#131612] border border-[#30362D] rounded-lg px-2 py-1.5 text-xs text-[#F3F1EA]"
+                  className="w-full bg-white/10 border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white"
                 >
-                  <option value="mobilenet">MobileNetV2 (Best)</option>
-                  <option value="offline">Offline Patch-HOG</option>
+                  <option value="mobilenet" className="text-black">
+                    MobileNetV2
+                  </option>
+                  <option value="offline" className="text-black">
+                    Offline HOG
+                  </option>
                 </select>
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#C8CBC2] cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
               <input
                 type="checkbox"
                 checked={useAugment}
                 onChange={(e) => setUseAugment(e.target.checked)}
-                className="accent-amber-500"
+                className="accent-[#D8F738]"
               />
               4x Data Augmentation (flip + lighting + zoom)
             </label>
@@ -588,72 +574,57 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
             <button
               onClick={handleTrainModel}
               disabled={isTraining || distinctClassesReady < 2}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-[#111311] font-display font-bold text-sm flex items-center justify-center gap-2 cursor-pointer transition"
+              className="w-full py-2.5 rounded-full bg-[#D8F738] hover:bg-[#cae92b] disabled:opacity-35 text-[#161716] font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
             >
               {isTraining ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Training Local Model ({trainProgress}%)
+                  Training ({trainProgress}%)
                 </>
               ) : (
                 <>
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-3.5 h-3.5 fill-current" />
                   Train Local Model ({distinctClassesReady} classes)
                 </>
               )}
             </button>
 
-            {distinctClassesReady < 2 && (
-              <p className="text-[11px] font-mono text-amber-300/80">
-                Capture photos for at least 2 different tools/zones to enable training.
-              </p>
-            )}
-
             {(isTraining || trainStatus) && (
-              <div className="space-y-2 rounded-xl border border-[#2C3229] bg-[#141713] p-3">
-                <div className="h-1.5 w-full rounded-full bg-[#242922] overflow-hidden">
-                  <motion.div
-                    className="h-full bg-amber-400"
-                    animate={{ width: `${trainProgress}%` }}
-                  />
+              <div className="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-2">
+                <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <motion.div className="h-full bg-[#D8F738]" animate={{ width: `${trainProgress}%` }} />
                 </div>
-                <p className="font-mono text-[11px] text-[#C8CBC2]">{trainStatus}</p>
+                <p className="font-mono text-[10px] text-white/80">{trainStatus}</p>
 
-                {/* Live Loss / Accuracy Mini Chart */}
                 {trainHistory.length > 1 && (
-                  <div className="pt-1">
-                    <svg viewBox="0 0 260 72" className="w-full h-18 bg-[#0E110E] rounded-lg border border-[#252B23]">
-                      <polyline
-                        fill="none"
-                        stroke="#4ADE80"
-                        strokeWidth={2}
-                        points={trainHistory
-                          .map((pt, i) => {
-                            const x = (i / Math.max(1, trainHistory.length - 1)) * 248 + 6;
-                            const y = 66 - Math.min(1, pt.accuracy) * 58;
-                            return `${x.toFixed(1)},${y.toFixed(1)}`;
-                          })
-                          .join(' ')}
-                      />
-                      <polyline
-                        fill="none"
-                        stroke="#F59E0B"
-                        strokeWidth={1.5}
-                        strokeDasharray="4 3"
-                        points={trainHistory
-                          .map((pt, i) => {
-                            const x = (i / Math.max(1, trainHistory.length - 1)) * 248 + 6;
-                            const y = 66 - Math.min(1, pt.loss / 2) * 58;
-                            return `${x.toFixed(1)},${y.toFixed(1)}`;
-                          })
-                          .join(' ')}
-                      />
-                    </svg>
-                    <div className="flex justify-between font-mono text-[10px] text-[#848C7E] mt-1">
-                      <span className="text-emerald-400">― Accuracy</span>
-                      <span className="text-amber-400">-- Loss</span>
-                    </div>
-                  </div>
+                  <svg viewBox="0 0 260 68" className="w-full h-16 bg-black/30 rounded-xl">
+                    <polyline
+                      fill="none"
+                      stroke="#D8F738"
+                      strokeWidth={2}
+                      points={trainHistory
+                        .map((pt, i) => {
+                          const x = (i / Math.max(1, trainHistory.length - 1)) * 248 + 6;
+                          const y = 62 - Math.min(1, pt.accuracy) * 54;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                    <polyline
+                      fill="none"
+                      stroke="#FFFFFF"
+                      strokeOpacity={0.5}
+                      strokeWidth={1.5}
+                      strokeDasharray="4 3"
+                      points={trainHistory
+                        .map((pt, i) => {
+                          const x = (i / Math.max(1, trainHistory.length - 1)) * 248 + 6;
+                          const y = 62 - Math.min(1, pt.loss / 2) * 54;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                  </svg>
                 )}
               </div>
             )}
@@ -662,15 +633,15 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
           </div>
         </div>
 
-        {/* Saved Local Models stored in PostgreSQL / SQLite */}
-        <div className="instrument-card rounded-2xl p-4 space-y-3">
-          <h3 className="font-display text-sm font-bold text-[#F3F1EA] flex items-center gap-2">
-            <Layers className="w-4 h-4 text-amber-400" />
-            Saved Local Models ({localModels.length})
+        {/* Saved Models Card */}
+        <div className="bento-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-[#161716] flex items-center gap-2">
+            <Layers className="w-4 h-4" />
+            Saved Models ({localModels.length})
           </h3>
           {localModels.length === 0 ? (
-            <p className="text-xs text-[#889082]">
-              Trained models are saved automatically to your database and ready offline.
+            <p className="text-xs text-[#868B82]">
+              Trained weights save directly into PostgreSQL/SQLite and load offline.
             </p>
           ) : (
             <div className="space-y-2 max-h-56 overflow-y-auto">
@@ -679,30 +650,30 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                 return (
                   <div
                     key={m.id}
-                    className={`rounded-xl border p-3 ${
+                    className={`rounded-2xl border p-3 ${
                       isActive
-                        ? 'bg-emerald-950/25 border-emerald-500/40'
-                        : 'bg-[#151814] border-[#2C3229]'
+                        ? 'bg-[#E7F4E8] border-emerald-300'
+                        : 'bg-[#FAFAF8] border-[#E4E6E0]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="text-xs font-semibold text-[#F3F1EA] flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-[#161716] flex items-center gap-1.5">
                           {m.name}
-                          {isActive && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
+                          {isActive && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />}
                         </p>
-                        <p className="font-mono text-[10px] text-[#8E9688] mt-0.5">
+                        <p className="font-mono text-[10px] text-[#6F736B] mt-0.5">
                           {m.classes.length} classes · {(m.finalAccuracy * 100).toFixed(1)}% acc ·{' '}
-                          {m.backbone} · {formatRelativeTime(m.trainedAt)}
+                          {formatRelativeTime(m.trainedAt)}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5">
                         {!isActive && (
                           <button
                             onClick={() => void onActivateModel(m)}
-                            className="px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-mono cursor-pointer flex items-center gap-1"
+                            className="px-2.5 py-1 rounded-full bg-[#161716] text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
                           >
-                            <Sparkles className="w-3 h-3" />
+                            <Sparkles className="w-3 h-3 text-[#D8F738]" />
                             Load
                           </button>
                         )}
@@ -711,7 +682,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
                             await api.deleteLocalModel(m.id);
                             await onRefreshAll();
                           }}
-                          className="text-[#788074] hover:text-rose-400 cursor-pointer"
+                          className="text-[#868B82] hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

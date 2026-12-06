@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Loader2, MapPin, Mic, MicOff, Search, Send, Sparkles, Volume2, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Loader2,
+  MapPin,
+  Mic,
+  MicOff,
+  Search,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
 import type { PublicSettings, RecallAnswer, ToolRecord } from '@shared/types';
 import { api, formatRelativeTime } from '../lib/api';
 
@@ -66,7 +76,7 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
         .webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setError('Voice recognition is not supported in this browser.');
+      setError('Voice recognition is unavailable in this browser.');
       return;
     }
 
@@ -92,21 +102,21 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
   };
 
   const quickPrompts = [
-    tools[0] ? `Where did I put the ${tools[0].name}?` : 'Where did I put my tweezers?',
+    tools[0] ? `Where is the ${tools[0].name}?` : 'Where did I leave my tweezers?',
     'What tools did I use recently?',
     'Show everything on my workbench',
   ];
 
   return (
-    <div className="instrument-card rounded-2xl p-3.5">
+    <div className="bento-card p-3 sm:p-3.5">
       <form onSubmit={handleSubmit} className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#6F736B] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Ask Tool Buddy: "Where did I place my tweezers?" or "What is on the brown table?"'
-            className="w-full bg-[#121511] border border-[#32392F] focus:border-amber-500 rounded-xl pl-10 pr-4 py-2.5 text-sm text-[#F3F1EA] placeholder:text-[#788073] focus:outline-none transition"
+            placeholder='Ask Tool Buddy: "Where did I place my tweezers?"'
+            className="w-full bg-[#F5F5F2] border border-transparent focus:border-[#161716] focus:bg-white rounded-full pl-11 pr-4 py-2.5 text-sm text-[#161716] placeholder:text-[#868B82] focus:outline-none transition"
           />
         </div>
 
@@ -114,10 +124,10 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
           type="button"
           onClick={toggleVoiceInput}
           title="Ask with voice"
-          className={`p-2.5 rounded-xl border transition cursor-pointer ${
+          className={`w-10 h-10 rounded-full border flex items-center justify-center transition cursor-pointer shrink-0 ${
             isListening
-              ? 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse'
-              : 'bg-[#222620] hover:bg-[#2C3229] border-[#343B31] text-[#C8CBC2]'
+              ? 'bg-rose-500 border-rose-500 text-white animate-pulse'
+              : 'bg-[#F5F5F2] hover:bg-[#E7E8E3] border-[#E2E4DE] text-[#161716]'
           }`}
         >
           {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -126,16 +136,21 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
         <button
           type="submit"
           disabled={isAsking || !query.trim()}
-          className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-[#111311] font-display font-bold text-sm flex items-center gap-1.5 cursor-pointer transition shrink-0"
+          className="px-5 py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-35 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition shrink-0"
         >
-          {isAsking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          {isAsking ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          )}
           Ask
         </button>
       </form>
 
-      {/* Quick chips */}
-      <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
-        <span className="font-mono text-[10px] uppercase text-[#7E8778] mr-1">Try:</span>
+      <div className="flex flex-wrap items-center gap-1.5 mt-2.5 px-1">
+        <span className="font-mono text-[10px] uppercase tracking-wider text-[#868B82] mr-1">
+          Quick ask
+        </span>
         {quickPrompts.map((p) => (
           <button
             key={p}
@@ -144,44 +159,43 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
               setQuery(p);
               void askQuestion(p);
             }}
-            className="text-[11px] px-2.5 py-1 rounded-lg bg-[#1C201A] hover:bg-[#272D25] border border-[#2F352C] text-[#C8CBC2] hover:text-[#F3F1EA] cursor-pointer transition"
+            className="text-[11px] font-medium px-3 py-1 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#4A4E47] cursor-pointer transition"
           >
             {p}
           </button>
         ))}
       </div>
 
-      {error && <p className="mt-2 font-mono text-xs text-rose-400">{error}</p>}
+      {error && <p className="mt-2 px-2 font-mono text-xs text-rose-600">{error}</p>}
 
-      {/* Answer Drawer */}
       <AnimatePresence>
         {answer && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="mt-3 rounded-xl border border-amber-500/35 bg-[#151914] p-3.5"
+            className="mt-3 rounded-[20px] bg-[#161716] text-white p-4"
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-400 mt-0.5 shrink-0">
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className="w-8 h-8 rounded-full bg-[#D8F738] text-[#161716] flex items-center justify-center shrink-0 mt-0.5">
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono text-[10px] uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                      {answer.provider.toUpperCase()}
+                    <span className="font-mono text-[10px] uppercase px-2 py-0.5 rounded-full bg-white/10 text-[#D8F738]">
+                      {answer.provider}
                     </span>
                     <button
                       type="button"
                       onClick={() => speakText(answer.answer)}
-                      className="text-[#9CA396] hover:text-amber-300 cursor-pointer"
+                      className="text-white/60 hover:text-[#D8F738] cursor-pointer transition"
                       title="Read aloud"
                     >
                       <Volume2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <p className="text-sm text-[#F3F1EA] whitespace-pre-line leading-relaxed">
+                  <p className="text-sm text-white/95 whitespace-pre-line leading-relaxed">
                     {answer.answer.replace(/\*\*/g, '')}
                   </p>
                 </div>
@@ -189,21 +203,21 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
               <button
                 type="button"
                 onClick={() => setAnswer(null)}
-                className="text-[#848C7E] hover:text-white cursor-pointer"
+                className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {answer.matchedEvents.some((e) => e.snapshotUrl) && (
-              <div className="mt-3 pt-3 border-t border-[#2A3027] flex gap-3 overflow-x-auto">
+              <div className="mt-3 pt-3 border-t border-white/10 flex gap-3 overflow-x-auto">
                 {answer.matchedEvents
                   .filter((e) => e.snapshotUrl)
                   .slice(0, 3)
                   .map((ev) => (
                     <div
                       key={ev.id}
-                      className="shrink-0 w-56 rounded-lg border border-[#30362D] bg-[#111311] overflow-hidden"
+                      className="shrink-0 w-56 rounded-2xl border border-white/10 bg-white/5 overflow-hidden"
                     >
                       <div className="relative aspect-video bg-black">
                         <img
@@ -213,7 +227,7 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
                         />
                         {ev.bbox && (
                           <div
-                            className="absolute border-2 border-amber-400 bg-amber-400/15 rounded-sm"
+                            className="absolute border-2 border-[#D8F738] bg-[#D8F738]/20 rounded-sm"
                             style={{
                               left: `${ev.bbox.x * 100}%`,
                               top: `${ev.bbox.y * 100}%`,
@@ -223,15 +237,15 @@ export const RecallBar: React.FC<RecallBarProps> = ({ settings, tools }) => {
                           />
                         )}
                       </div>
-                      <div className="p-2">
+                      <div className="p-2.5">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-[#F3F1EA]">{ev.toolName}</span>
-                          <span className="font-mono text-[#889082]">
+                          <span className="font-semibold text-white">{ev.toolName}</span>
+                          <span className="font-mono text-white/50">
                             {formatRelativeTime(ev.createdAt)}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#A9B1A2] truncate flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
+                        <p className="text-[11px] text-white/75 truncate flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3 text-[#D8F738] shrink-0" />
                           {ev.locationDescription}
                         </p>
                       </div>

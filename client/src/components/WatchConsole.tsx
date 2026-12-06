@@ -2,20 +2,24 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Activity,
+  BookmarkPlus,
   Camera,
-  CameraOff,
+  Columns2,
   Compass,
-  Cpu,
   Eye,
   EyeOff,
+  Globe,
   ImageUp,
+  LayoutGrid,
   Loader2,
   MapPin,
+  Pencil,
   Plus,
-  RefreshCw,
-  ScanLine,
   Sparkles,
+  Square,
   Trash2,
+  Video,
+  X,
 } from 'lucide-react';
 import type {
   AnalyzeFrameDetection,
@@ -25,12 +29,13 @@ import type {
   SightingEvent,
   ToolAction,
   ToolRecord,
+  WorkspaceCheckpoint,
   WorkspaceScan,
   WorkspaceZone,
 } from '@shared/types';
 import { api, formatRelativeTime } from '../lib/api';
 import { localClassifier } from '../lib/localTrainer';
-import { useCamera } from '../lib/useCamera';
+import type { AvailableCameraDevice, ConnectedCamera } from '../lib/useMultiCamera';
 import {
   MotionSettleDetector,
   captureElementToDataUrl,
@@ -43,78 +48,406 @@ interface WatchConsoleProps {
   zones: WorkspaceZone[];
   tools: ToolRecord[];
   events: SightingEvent[];
+  checkpoints: WorkspaceCheckpoint[];
   latestScan: WorkspaceScan | null;
   activeLocalModel: LocalModelMetadata | null;
+  cameras: ConnectedCamera[];
+  availableDevices: AvailableCameraDevice[];
+  cameraError: string | null;
+  onConnectWebcam: (deviceId?: string, label?: string) => Promise<ConnectedCamera | null>;
+  onAddNetworkCamera: (url: string, label: string) => ConnectedCamera | null;
+  onAddPhotoFeed: (dataUrl: string, label?: string) => ConnectedCamera | null;
+  onRenameCamera: (id: string, label: string) => void;
+  onDisconnectCamera: (id: string) => void;
   onRefreshAll: () => Promise<void>;
-  onNavigate: (tab: 'watch' | 'scan' | 'train' | 'ledger' | 'settings') => void;
+  onNavigate: (tab: 'watch' | 'diff' | 'scan' | 'train' | 'ledger' | 'settings') => void;
 }
 
-const ACTION_BADGE: Record<ToolAction, { label: string; cls: string }> = {
-  placed: { label: 'PLACED', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
-  picked_up: { label: 'PICKED UP', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
-  in_use: { label: 'IN USE', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
-  spotted: { label: 'SPOTTED', cls: 'bg-zinc-500/20 text-zinc-300 border-zinc-500/40' },
+const ACTION_PILL: Record<ToolAction, { label: string; cls: string }> = {
+  placed: { label: 'Placed', cls: 'bg-[#E7F4E8] text-emerald-900' },
+  picked_up: { label: 'Picked Up', cls: 'bg-[#E8F1FD] text-sky-900' },
+  in_use: { label: 'In Use', cls: 'bg-[#FBF4DF] text-amber-900' },
+  spotted: { label: 'Spotted', cls: 'bg-[#F2F3EF] text-[#4B4F48]' },
 };
 
-export const WatchConsole: React.FC<WatchConsoleProps> = ({
-  settings,
+interface CameraFeedTileProps {
+  cam: ConnectedCamera;
+  isWatching: boolean;
+  showZones: boolean;
+  zones: WorkspaceZone[];
+  settings: PublicSettings;
+  isBusy: boolean;
+  detections: AnalyzeFrameDetection[];
+  onAnalyze: (cam: ConnectedCamera, dataUrl: string, boxHint: NormalizedBox | null) => Promise<void>;
+  onCheckpoint: (cam: ConnectedCamera, dataUrl: string) => Promise<void>;
+  onRename: (id: string, label: string) => void;
+  onDisconnect: (id: string) => void;
+  registerCaptureFn: (id: string, fn: (() => string | null) | null) => void;
+}
+
+const CameraFeedTile: React.FC<CameraFeedTileProps> = ({
+  cam,
+  isWatching,
+  showZones,
   zones,
-  events,
-  latestScan,
-  activeLocalModel,
-  onRefreshAll,
-  onNavigate,
+  settings,
+  isBusy,
+  detections,
+  onAnalyze,
+  onCheckpoint,
+  onRename,
+  onDisconnect,
+  registerCaptureFn,
 }) => {
-  const {
-    videoRef,
-    devices,
-    selectedDeviceId,
-    setSelectedDeviceId,
-    isStreaming,
-    error: cameraError,
-    startCamera,
-    stopCamera,
-  } = useCamera();
-
-  const [isWatching, setIsWatching] = useState(false);
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [motionScore, setMotionScore] = useState(0);
-  const [motionState, setMotionState] = useState<'idle' | 'moving' | 'settled'>('idle');
-  const [showZones, setShowZones] = useState(true);
-  const [liveDetections, setLiveDetections] = useState<AnalyzeFrameDetection[]>([]);
-  const [changeBbox, setChangeBbox] = useState<NormalizedBox | null>(null);
-  const [lastSummary, setLastSummary] = useState<string>('');
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [previewUpload, setPreviewUpload] = useState<string | null>(null);
-
-  // Quick manual log
-  const [showManualForm, setShowManualForm] = useState(false);
-  const [manualTool, setManualTool] = useState('');
-  const [manualLocation, setManualLocation] = useState('');
-
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const detectorRef = useRef<MotionSettleDetector | null>(null);
-  const analyzingRef = useRef(false);
-  const lastPollAtRef = useRef(0);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastPollRef = useRef<number>(Date.now());
+  const [motionScore, setMotionScore] = useState(0);
+  const [changeBbox, setChangeBbox] = useState<NormalizedBox | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(cam.label);
 
   useEffect(() => {
     detectorRef.current = new MotionSettleDetector();
   }, []);
 
-  const analyzeDataUrl = useCallback(
-    async (dataUrl: string, boxHint?: NormalizedBox | null) => {
-      if (analyzingRef.current) return;
-      analyzingRef.current = true;
-      setIsAnalyzing(true);
-      setErrorMsg(null);
+  useEffect(() => {
+    if (cam.kind === 'webcam' && cam.stream && videoRef.current) {
+      videoRef.current.srcObject = cam.stream;
+      void videoRef.current.play().catch(() => {});
+    }
+  }, [cam.kind, cam.stream]);
+
+  const captureFrame = useCallback((): string | null => {
+    if (cam.kind === 'webcam' && videoRef.current && videoRef.current.videoWidth > 0) {
+      return captureElementToDataUrl(videoRef.current, 960, 0.84);
+    }
+    if (cam.kind === 'photo' && cam.snapshotUrl) {
+      return cam.snapshotUrl;
+    }
+    if (cam.kind === 'network' && imgRef.current && imgRef.current.naturalWidth > 0) {
+      return captureElementToDataUrl(imgRef.current, 960, 0.84);
+    }
+    return null;
+  }, [cam.kind, cam.snapshotUrl]);
+
+  useEffect(() => {
+    registerCaptureFn(cam.id, captureFrame);
+    return () => registerCaptureFn(cam.id, null);
+  }, [cam.id, captureFrame, registerCaptureFn]);
+
+  // Independent per-camera motion-settle + interval watch loop
+  useEffect(() => {
+    if (!isWatching || cam.kind !== 'webcam') return;
+    lastPollRef.current = Date.now();
+
+    const interval = window.setInterval(() => {
+      const video = videoRef.current;
+      const detector = detectorRef.current;
+      if (!video || !detector) return;
+
+      const tick = detector.tick(video, settings.motionThreshold, settings.settleDelayMs);
+      setMotionScore(tick.motionScore);
+
+      if (tick.settledEvent) {
+        setChangeBbox(tick.changeBbox);
+        const frame = captureFrame();
+        if (frame) {
+          lastPollRef.current = Date.now();
+          void onAnalyze(cam, frame, tick.changeBbox);
+        }
+        return;
+      }
+
+      if (settings.providerMode === 'huggingface' || settings.providerMode === 'ollama') {
+        const elapsed = (Date.now() - lastPollRef.current) / 1000;
+        if (elapsed >= settings.watchIntervalSec) {
+          const frame = captureFrame();
+          if (frame) {
+            lastPollRef.current = Date.now();
+            void onAnalyze(cam, frame, null);
+          }
+        }
+      }
+    }, 280);
+
+    return () => window.clearInterval(interval);
+  }, [
+    cam,
+    captureFrame,
+    isWatching,
+    onAnalyze,
+    settings.motionThreshold,
+    settings.providerMode,
+    settings.settleDelayMs,
+    settings.watchIntervalSec,
+  ]);
+
+  return (
+    <div className="bento-card overflow-hidden flex flex-col">
+      {/* Tile Top Header */}
+      <div className="px-4 py-3 border-b border-[#ECEEE8] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              isWatching ? 'bg-[#D8F738] ring-4 ring-[#D8F738]/35' : 'bg-emerald-500'
+            }`}
+          />
+          {editingName ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (draftName.trim()) onRename(cam.id, draftName.trim());
+                setEditingName(false);
+              }}
+              className="flex items-center gap-1"
+            >
+              <input
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                autoFocus
+                onBlur={() => {
+                  if (draftName.trim()) onRename(cam.id, draftName.trim());
+                  setEditingName(false);
+                }}
+                className="bg-[#F5F5F2] border border-[#161716] rounded-lg px-2 py-0.5 text-xs font-semibold text-[#161716] focus:outline-none"
+              />
+            </form>
+          ) : (
+            <button
+              onClick={() => {
+                setDraftName(cam.label);
+                setEditingName(true);
+              }}
+              className="text-xs font-bold text-[#161716] hover:underline truncate flex items-center gap-1 cursor-pointer"
+              title="Rename camera angle"
+            >
+              <span className="truncate">{cam.label}</span>
+              <Pencil className="w-3 h-3 text-[#8E9289] shrink-0" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {cam.kind === 'webcam' && (
+            <div className="hidden sm:flex items-center gap-1.5 font-mono text-[10px] text-[#6F736B]">
+              <span>MOT</span>
+              <div className="w-10 h-1.5 rounded-full bg-[#ECEEE8] overflow-hidden">
+                <div
+                  className="h-full bg-[#161716] transition-all duration-150"
+                  style={{ width: `${Math.min(100, motionScore * 2)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <button
+            onClick={() => {
+              const frame = captureFrame();
+              if (frame) void onAnalyze(cam, frame, changeBbox);
+            }}
+            disabled={isBusy}
+            className="px-2.5 py-1 rounded-full bg-[#161716] hover:bg-[#2A2C2A] disabled:opacity-40 text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition"
+          >
+            {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-[#D8F738]" />}
+            Scan
+          </button>
+
+          <button
+            onClick={() => {
+              const frame = captureFrame();
+              if (frame) void onCheckpoint(cam, frame);
+            }}
+            title="Save diff checkpoint from this angle"
+            className="p-1.5 rounded-full bg-[#F5F5F2] hover:bg-[#D8F738] text-[#161716] cursor-pointer transition"
+          >
+            <BookmarkPlus className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => onDisconnect(cam.id)}
+            title="Disconnect camera"
+            className="p-1.5 rounded-full bg-[#F5F5F2] hover:bg-rose-100 text-[#6F736B] hover:text-rose-600 cursor-pointer transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Video Surface */}
+      <div className="relative aspect-video bg-[#111211] overflow-hidden">
+        {cam.kind === 'webcam' ? (
+          <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
+        ) : (
+          <img
+            ref={imgRef}
+            src={cam.snapshotUrl}
+            crossOrigin="anonymous"
+            alt={cam.label}
+            className="w-full h-full object-cover"
+          />
+        )}
+
+        {/* SVG Zone + Detection Overlay */}
+        <svg
+          viewBox="0 0 1000 562.5"
+          preserveAspectRatio="none"
+          className="absolute inset-0 w-full h-full pointer-events-none"
+        >
+          {showZones &&
+            zones.map((zone) => {
+              const pts = zone.polygon
+                .map((p) => `${(p.x * 1000).toFixed(1)},${(p.y * 562.5).toFixed(1)}`)
+                .join(' ');
+              const p0 = zone.polygon[0];
+              return (
+                <g key={zone.id}>
+                  <polygon
+                    points={pts}
+                    fill={zone.color}
+                    fillOpacity={0.14}
+                    stroke={zone.color}
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                  {p0 && (
+                    <text
+                      x={p0.x * 1000 + 8}
+                      y={Math.max(22, p0.y * 562.5 + 20)}
+                      fill="#FFFFFF"
+                      fontSize="13"
+                      fontFamily="JetBrains Mono, monospace"
+                      fontWeight="600"
+                    >
+                      {zone.name}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+
+          {changeBbox && (
+            <rect
+              x={changeBbox.x * 1000}
+              y={changeBbox.y * 562.5}
+              width={changeBbox.w * 1000}
+              height={changeBbox.h * 562.5}
+              fill="none"
+              stroke="#D8F738"
+              strokeWidth={2.5}
+              strokeDasharray="8 4"
+            />
+          )}
+
+          {detections.map((det, idx) => {
+            if (!det.bbox) return null;
+            const x = det.bbox.x * 1000;
+            const y = det.bbox.y * 562.5;
+            const w = det.bbox.w * 1000;
+            const h = det.bbox.h * 562.5;
+            return (
+              <g key={`${det.toolName}-${idx}`}>
+                <rect
+                  x={x}
+                  y={y}
+                  width={w}
+                  height={h}
+                  fill="#D8F738"
+                  fillOpacity={0.18}
+                  stroke="#D8F738"
+                  strokeWidth={3}
+                  rx={6}
+                />
+                <rect
+                  x={x}
+                  y={Math.max(0, y - 24)}
+                  width={Math.max(120, det.toolName.length * 9 + 52)}
+                  height={22}
+                  fill="#161716"
+                  rx={6}
+                />
+                <text
+                  x={x + 8}
+                  y={Math.max(15, y - 8)}
+                  fill="#D8F738"
+                  fontSize="12"
+                  fontFamily="JetBrains Mono, monospace"
+                  fontWeight="700"
+                >
+                  {det.toolName} {Math.round(det.confidence * 100)}%
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+
+        <div className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-full bg-[#161716]/80 text-white/90 font-mono text-[10px] backdrop-blur-sm">
+          {cam.angleNote}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const WatchConsole: React.FC<WatchConsoleProps> = ({
+  settings,
+  zones,
+  tools,
+  events,
+  checkpoints,
+  latestScan,
+  activeLocalModel,
+  cameras,
+  availableDevices,
+  cameraError,
+  onConnectWebcam,
+  onAddNetworkCamera,
+  onAddPhotoFeed,
+  onRenameCamera,
+  onDisconnectCamera,
+  onRefreshAll,
+  onNavigate,
+}) => {
+  const [isWatching, setIsWatching] = useState(false);
+  const [showZones, setShowZones] = useState(true);
+  const [gridLayout, setGridLayout] = useState<'auto' | 'single' | 'split'>('auto');
+  const [busyCameras, setBusyCameras] = useState<Record<string, boolean>>({});
+  const [detectionsByCam, setDetectionsByCam] = useState<Record<string, AnalyzeFrameDetection[]>>({});
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // Add camera modal/drawer inline
+  const [showAddCam, setShowAddCam] = useState(false);
+  const [selectedDevice, setSelectedDevice] = useState('');
+  const [customCamLabel, setCustomCamLabel] = useState('');
+  const [ipCamUrl, setIpCamUrl] = useState('');
+  const [ipCamLabel, setIpCamLabel] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Quick manual log
+  const [showManualLog, setShowManualLog] = useState(false);
+  const [manualTool, setManualTool] = useState('');
+  const [manualLocation, setManualLocation] = useState('');
+
+  // Store capture functions per camera for periodic auto-checkpoints
+  const captureFnsRef = useRef<Map<string, () => string | null>>(new Map());
+  const registerCaptureFn = useCallback((id: string, fn: (() => string | null) | null) => {
+    if (fn) captureFnsRef.current.set(id, fn);
+    else captureFnsRef.current.delete(id);
+  }, []);
+
+  const handleAnalyzeCameraFrame = useCallback(
+    async (cam: ConnectedCamera, dataUrl: string, boxHint: NormalizedBox | null) => {
+      if (busyCameras[cam.id]) return;
+      setBusyCameras((prev) => ({ ...prev, [cam.id]: true }));
+      setErrorBanner(null);
 
       try {
-        // LOCAL TRAINED MODEL MODE
         if (settings.providerMode === 'local-trained') {
           if (!localClassifier.isLoaded()) {
-            setErrorMsg(
-              'No local neural model is loaded yet. Open "Train Local Model" to train one on your tools, or switch provider mode in Settings.'
+            setErrorBanner(
+              'No trained local model loaded yet. Train one in "Train Local Model" or switch provider mode in Settings.'
             );
             return;
           }
@@ -122,12 +455,12 @@ export const WatchConsole: React.FC<WatchConsoleProps> = ({
           const img = new Image();
           await new Promise<void>((resolve, reject) => {
             img.onload = () => resolve();
-            img.onerror = () => reject(new Error('Image load error'));
+            img.onerror = () => reject(new Error('Image load failed'));
             img.src = dataUrl;
           });
 
           const cropUrl = boxHint ? cropElementToDataUrl(img, boxHint, 224) : null;
-          const predictTarget = cropUrl
+          const target = cropUrl
             ? await new Promise<HTMLImageElement>((resolve) => {
                 const cImg = new Image();
                 cImg.onload = () => resolve(cImg);
@@ -135,692 +468,711 @@ export const WatchConsole: React.FC<WatchConsoleProps> = ({
               })
             : img;
 
-          const predictions = await localClassifier.predict(predictTarget);
-          const topTool = predictions.find((p) => p.kind === 'tool' && p.confidence >= 0.42);
-          const topZonePred = predictions.find((p) => p.kind === 'zone' && p.confidence >= 0.38);
-
+          const preds = await localClassifier.predict(target);
+          const topTool = preds.find((p) => p.kind === 'tool' && p.confidence >= 0.42);
           if (!topTool) {
-            setLastSummary(
-              predictions[0]
-                ? `Local model top guess: ${predictions[0].name} (${Math.round(
-                    predictions[0].confidence * 100
-                  )}% — below 42% threshold).`
-                : 'No trained tool recognized in frame.'
+            setStatusBanner(
+              `${cam.label}: no trained tool above 42% confidence${
+                preds[0] ? ` (closest: ${preds[0].name} ${Math.round(preds[0].confidence * 100)}%)` : ''
+              }.`
             );
-            setLiveDetections([]);
             return;
           }
 
-          const spatialZone = resolveZoneForBox(boxHint, zones);
-          const resolvedZoneName = spatialZone?.name ?? topZonePred?.name ?? null;
-          const locationDesc = spatialZone
-            ? spatialZone.landmarkNote
-              ? `${spatialZone.name} (${spatialZone.landmarkNote})`
-              : spatialZone.name
-            : topZonePred
-              ? `near ${topZonePred.name}`
-              : 'in active camera frame';
+          const zone = resolveZoneForBox(boxHint, zones);
+          const locDesc = zone
+            ? `${zone.name}${zone.landmarkNote ? ` (${zone.landmarkNote})` : ''} · via ${cam.label}`
+            : `visible in ${cam.label}`;
 
           await api.recordEvent({
             toolName: topTool.name,
             action: boxHint ? 'placed' : 'spotted',
-            locationDescription: locationDesc,
-            zoneId: spatialZone?.id ?? null,
-            zoneName: resolvedZoneName,
+            locationDescription: locDesc,
+            zoneId: zone?.id ?? null,
+            zoneName: zone?.name ?? null,
             confidence: topTool.confidence,
             source: 'local-trained',
             imageDataUrl: dataUrl,
             cropDataUrl: cropUrl ?? undefined,
             bbox: boxHint ?? { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
-            rawSummary: `Local model matched ${topTool.name} (${Math.round(
-              topTool.confidence * 100
-            )}%) at ${locationDesc}.`,
+            rawSummary: `Local model matched ${topTool.name} via ${cam.label}`,
           });
 
-          setLiveDetections([
-            {
-              toolName: topTool.name,
-              action: boxHint ? 'placed' : 'spotted',
-              locationDescription: locationDesc,
-              zoneName: resolvedZoneName,
-              confidence: topTool.confidence,
-              bbox: boxHint ?? { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
-            },
-          ]);
-          setLastSummary(
-            `Local model spotted ${topTool.name} (${Math.round(topTool.confidence * 100)}%) — ${locationDesc}`
-          );
+          setDetectionsByCam((prev) => ({
+            ...prev,
+            [cam.id]: [
+              {
+                toolName: topTool.name,
+                action: boxHint ? 'placed' : 'spotted',
+                locationDescription: locDesc,
+                zoneName: zone?.name ?? null,
+                confidence: topTool.confidence,
+                bbox: boxHint ?? { x: 0.25, y: 0.25, w: 0.5, h: 0.5 },
+              },
+            ],
+          }));
+          setStatusBanner(`Logged ${topTool.name} at ${locDesc}`);
           await onRefreshAll();
           return;
         }
 
-        // HUGGING FACE / HYBRID / OLLAMA VLM MODE
         const result = await api.analyzeFrame({
           imageDataUrl: dataUrl,
           providerOverride: settings.providerMode === 'ollama' ? 'ollama' : 'huggingface',
-          changeBbox: boxHint ?? null,
+          changeBbox: boxHint,
+          cameraLabel: cam.label,
         });
 
-        setLastSummary(result.summary);
-        setLiveDetections(result.detections);
-        setStatusMessage(
-          `Analyzed via ${result.provider.toUpperCase()} in ${(result.latencyMs / 1000).toFixed(1)}s — ${
-            result.detections.length
-          } tool${result.detections.length === 1 ? '' : 's'} logged`
+        setDetectionsByCam((prev) => ({ ...prev, [cam.id]: result.detections }));
+        setStatusBanner(
+          `${cam.label} (${result.provider.toUpperCase()}, ${(result.latencyMs / 1000).toFixed(1)}s): ${result.summary}`
         );
         await onRefreshAll();
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : 'Analysis failed');
+        setErrorBanner(err instanceof Error ? err.message : 'Frame analysis failed');
       } finally {
-        analyzingRef.current = false;
-        setIsAnalyzing(false);
+        setBusyCameras((prev) => ({ ...prev, [cam.id]: false }));
       }
     },
-    [onRefreshAll, settings.providerMode, zones]
+    [busyCameras, onRefreshAll, settings.providerMode, zones]
   );
 
-  const handleManualSnapshot = useCallback(async () => {
-    if (previewUpload && !isStreaming) {
-      await analyzeDataUrl(previewUpload, changeBbox);
-      return;
-    }
-    if (!videoRef.current || !isStreaming) {
-      setErrorMsg('Start the camera or upload a photo first.');
-      return;
-    }
-    const frame = captureElementToDataUrl(videoRef.current, 960, 0.84);
-    if (!frame) return;
-    await analyzeDataUrl(frame, changeBbox);
-  }, [analyzeDataUrl, changeBbox, isStreaming, previewUpload, videoRef]);
+  const handleSaveCheckpoint = useCallback(
+    async (cam: ConnectedCamera, dataUrl: string, customLabel?: string) => {
+      try {
+        const cp = await api.createCheckpoint({
+          label:
+            customLabel ||
+            `${cam.label} · ${new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}`,
+          cameraId: cam.id,
+          cameraLabel: cam.label,
+          imageDataUrl: dataUrl,
+        });
+        setStatusBanner(`Saved workspace checkpoint #${cp.shortHash} (${cp.label})`);
+        await onRefreshAll();
+      } catch (err) {
+        setErrorBanner(err instanceof Error ? err.message : 'Checkpoint save failed');
+      }
+    },
+    [onRefreshAll]
+  );
 
-  // Continuous Watch Loop (Motion-Settle + Periodic Polling)
+  // Automatic interval checkpoints for Git-style Workspace Diff while watching
   useEffect(() => {
-    if (!isWatching || !isStreaming) return;
-    lastPollAtRef.current = Date.now();
-
+    if (!isWatching || cameras.length === 0) return;
+    const ms = Math.max(1, settings.checkpointIntervalMin || 10) * 60 * 1000;
     const timer = window.setInterval(() => {
-      const video = videoRef.current;
-      const detector = detectorRef.current;
-      if (!video || !detector) return;
-
-      const tick = detector.tick(video, settings.motionThreshold, settings.settleDelayMs);
-      setMotionScore(tick.motionScore);
-      setMotionState(tick.state);
-
-      if (tick.settledEvent) {
-        setChangeBbox(tick.changeBbox);
-        const frame = captureElementToDataUrl(video, 960, 0.82);
-        if (frame) {
-          lastPollAtRef.current = Date.now();
-          void analyzeDataUrl(frame, tick.changeBbox);
-        }
-        return;
+      const primaryCam = cameras[0];
+      const cap = captureFnsRef.current.get(primaryCam.id);
+      const dataUrl = cap?.();
+      if (dataUrl) {
+        void handleSaveCheckpoint(
+          primaryCam,
+          dataUrl,
+          `Auto · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+        );
       }
-
-      // In non-hybrid modes (explicit HF or Ollama), also poll on interval
-      if (settings.providerMode === 'huggingface' || settings.providerMode === 'ollama') {
-        const elapsed = (Date.now() - lastPollAtRef.current) / 1000;
-        if (elapsed >= settings.watchIntervalSec && !analyzingRef.current) {
-          const frame = captureElementToDataUrl(video, 960, 0.82);
-          if (frame) {
-            lastPollAtRef.current = Date.now();
-            void analyzeDataUrl(frame, null);
-          }
-        }
-      }
-    }, 260);
-
+    }, ms);
     return () => window.clearInterval(timer);
-  }, [
-    analyzeDataUrl,
-    isStreaming,
-    isWatching,
-    settings.motionThreshold,
-    settings.providerMode,
-    settings.settleDelayMs,
-    settings.watchIntervalSec,
-    videoRef,
-  ]);
+  }, [cameras, handleSaveCheckpoint, isWatching, settings.checkpointIntervalMin]);
 
-  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSaveAllCheckpoints = async () => {
+    for (const cam of cameras) {
+      const dataUrl = captureFnsRef.current.get(cam.id)?.();
+      if (dataUrl) await handleSaveCheckpoint(cam, dataUrl);
+    }
+  };
+
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = String(reader.result);
-      setPreviewUpload(dataUrl);
-      await analyzeDataUrl(dataUrl, null);
+    reader.onload = () => {
+      onAddPhotoFeed(String(reader.result), customCamLabel.trim() || file.name.replace(/\.[^.]+$/, ''));
+      setCustomCamLabel('');
+      setShowAddCam(false);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
-  const handleManualLog = async (e: React.FormEvent) => {
+  const handleManualLogSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualTool.trim() || !manualLocation.trim()) return;
-    const snapshot =
-      videoRef.current && isStreaming ? captureElementToDataUrl(videoRef.current, 800, 0.8) : undefined;
+    const primarySnap = cameras[0] ? captureFnsRef.current.get(cameras[0].id)?.() : undefined;
     await api.recordEvent({
       toolName: manualTool.trim(),
       action: 'placed',
       locationDescription: manualLocation.trim(),
       confidence: 1,
       source: 'manual',
-      imageDataUrl: snapshot ?? undefined,
+      imageDataUrl: primarySnap ?? undefined,
     });
     setManualTool('');
     setManualLocation('');
-    setShowManualForm(false);
+    setShowManualLog(false);
     await onRefreshAll();
   };
 
+  const trackedCount = tools.filter((t) => t.lastSeenLocation).length;
+  const gridColsClass =
+    gridLayout === 'single' || cameras.length <= 1
+      ? 'grid-cols-1'
+      : 'grid-cols-1 md:grid-cols-2';
+
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-      {/* LEFT 8 COLS: CAMERA MONITOR + CONTROLS */}
-      <div className="xl:col-span-8 flex flex-col gap-4">
-        {/* Pre-work Workspace Spatial Context Banner */}
-        <div
-          className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
-            latestScan
-              ? 'bg-emerald-950/25 border-emerald-500/30'
-              : 'bg-amber-950/30 border-amber-500/40'
-          }`}
-        >
-          <div className="flex items-start gap-3 min-w-0 flex-1">
-            <div
-              className={`mt-0.5 p-2 rounded-lg ${
-                latestScan ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
-              }`}
-            >
-              <Compass className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-display text-sm font-semibold text-[#F3F1EA]">
-                  {latestScan ? `Spatial Context Active: ${latestScan.title}` : 'Scan Workspace Before Starting'}
-                </span>
-                {latestScan && (
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                    {latestScan.landmarks.length} landmarks · {latestScan.frames.length} views
+    <div className="space-y-5">
+      {/* TOP BENTO OVERVIEW STRIP (Inspired by iDraft + Whale Loans) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Obsidian Hero Card */}
+        <div className="lg:col-span-5 bento-obsidian p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-medium text-white/60">Bench Overview</p>
+              <div className="flex items-baseline gap-5 mt-1.5">
+                <div>
+                  <span className="text-4xl font-extrabold tracking-tight">{trackedCount}</span>
+                  <span className="text-xs text-white/55 ml-2">tools located</span>
+                </div>
+                <div className="border-l border-white/15 pl-5">
+                  <span className="text-4xl font-extrabold tracking-tight text-[#D8F738]">
+                    {cameras.length}
                   </span>
-                )}
+                  <span className="text-xs text-white/55 ml-2">
+                    cam{cameras.length === 1 ? '' : 's'} live
+                  </span>
+                </div>
               </div>
-              <p className="text-xs text-[#A9B1A2] mt-0.5 line-clamp-2">
-                {latestScan
-                  ? latestScan.spatialSummary
-                  : 'Capture 2–4 angles of your room before working so the model knows landmarks like "brown table beside the door".'}
-              </p>
             </div>
+            <button
+              onClick={() => onNavigate('diff')}
+              className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-mono text-white cursor-pointer transition"
+            >
+              {checkpoints.length} diffs
+            </button>
           </div>
-          <button
-            onClick={() => onNavigate('scan')}
-            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-              latestScan
-                ? 'bg-[#252A23] hover:bg-[#2F362C] text-[#E6E4DC] border border-[#3B4237]'
-                : 'bg-amber-500 hover:bg-amber-400 text-[#111311]'
-            }`}
-          >
-            <ScanLine className="w-3.5 h-3.5" />
-            {latestScan ? 'Rescan Room' : 'Scan Workspace'}
-          </button>
+
+          {/* 3 White Inner Mini-Metric Cards (Signature iDraft Bento Pattern) */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <button
+              onClick={() => onNavigate('ledger')}
+              className="rounded-2xl bg-white text-[#161716] p-3 text-left hover:scale-[1.02] transition cursor-pointer"
+            >
+              <p className="text-xl font-extrabold leading-none">{tools.length}</p>
+              <p className="text-[11px] font-medium text-[#6F736B] mt-1">Catalog</p>
+            </button>
+            <button
+              onClick={() => onNavigate('scan')}
+              className="rounded-2xl bg-white text-[#161716] p-3 text-left hover:scale-[1.02] transition cursor-pointer"
+            >
+              <p className="text-xl font-extrabold leading-none">{zones.length}</p>
+              <p className="text-[11px] font-medium text-[#6F736B] mt-1">Zones</p>
+            </button>
+            <button
+              onClick={() => onNavigate('train')}
+              className="rounded-2xl bg-white text-[#161716] p-3 text-left hover:scale-[1.02] transition cursor-pointer"
+            >
+              <p className="text-xl font-extrabold leading-none">
+                {activeLocalModel ? `${Math.round(activeLocalModel.finalAccuracy * 100)}%` : '—'}
+              </p>
+              <p className="text-[11px] font-medium text-[#6F736B] mt-1">Local AI</p>
+            </button>
+          </div>
         </div>
 
-        {/* Main Viewport Card */}
-        <div className="instrument-card rounded-2xl overflow-hidden">
-          {/* Monitor Top Telemetry Bar */}
-          <div className="px-4 py-2.5 border-b border-[#2C3229] bg-[#161915] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
+        {/* Spatial Context Card */}
+        <div className="lg:col-span-4 bento-card p-5 flex flex-col justify-between gap-3">
+          <div>
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span
-                  className={`w-2.5 h-2.5 rounded-full ${
-                    isWatching && isStreaming
-                      ? 'bg-emerald-400 animate-pulse shadow-[0_0_10px_#4ADE80]'
-                      : isStreaming
-                        ? 'bg-amber-400'
-                        : 'bg-zinc-600'
-                  }`}
-                />
-                <span className="font-mono text-xs uppercase tracking-wider text-[#D6D9D0]">
-                  {isWatching && isStreaming
-                    ? 'WATCHING BENCH'
-                    : isStreaming
-                      ? 'CAMERA READY'
-                      : 'FEED STANDBY'}
-                </span>
-              </div>
-
-              <span className="text-[#3A4137]">|</span>
-
-              <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#9CA396]">
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
-                <span>MOTION</span>
-                <div className="w-16 h-1.5 bg-[#262B24] rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-150 ${
-                      motionState === 'moving' ? 'bg-amber-400' : 'bg-emerald-400/70'
-                    }`}
-                    style={{ width: `${Math.min(100, motionScore * 2)}%` }}
-                  />
+                <div className="w-8 h-8 rounded-full bg-[#F5F5F2] flex items-center justify-center">
+                  <Compass className="w-4 h-4 text-[#161716]" />
                 </div>
-                <span className="w-7 text-right">{motionScore}</span>
+                <span className="text-sm font-bold text-[#161716]">Spatial Context</span>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {devices.length > 1 && (
-                <select
-                  value={selectedDeviceId}
-                  onChange={(e) => {
-                    setSelectedDeviceId(e.target.value);
-                    if (isStreaming) void startCamera(e.target.value);
-                  }}
-                  className="bg-[#222620] border border-[#343B31] rounded-lg px-2 py-1 text-xs text-[#E5E3DB] focus:outline-none focus:border-amber-500"
-                >
-                  {devices.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <button
-                onClick={() => setShowZones((v) => !v)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-mono border flex items-center gap-1.5 cursor-pointer transition ${
-                  showZones
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    : 'bg-[#222620] border-[#343B31] text-[#9CA396]'
+              <span
+                className={`font-mono text-[10px] px-2.5 py-1 rounded-full font-semibold ${
+                  latestScan
+                    ? 'bg-[#E7F4E8] text-emerald-900'
+                    : 'bg-[#FBF4DF] text-amber-900'
                 }`}
               >
-                {showZones ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                Zones ({zones.length})
-              </button>
-            </div>
-          </div>
-
-          {/* Live Video Canvas + Overlays */}
-          <div className="relative aspect-video bg-[#0B0D0B] bench-grid overflow-hidden">
-            <video
-              ref={videoRef}
-              playsInline
-              muted
-              className={`w-full h-full object-cover ${isStreaming ? 'block' : 'hidden'}`}
-            />
-
-            {!isStreaming && previewUpload && (
-              <img
-                src={previewUpload}
-                alt="Uploaded bench snapshot"
-                className="w-full h-full object-contain bg-black"
-              />
-            )}
-
-            {!isStreaming && !previewUpload && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-                <div className="w-16 h-16 rounded-2xl bg-[#1D211B] border border-[#32382F] flex items-center justify-center mb-4">
-                  <Camera className="w-7 h-7 text-amber-400" />
-                </div>
-                <h3 className="font-display text-lg font-semibold text-[#F3F1EA]">
-                  Point Camera at Your Workbench
-                </h3>
-                <p className="text-sm text-[#9CA396] max-w-md mt-1.5">
-                  Start the webcam so Tool Buddy watches where you place tools, or upload a bench photo
-                  to test vision detection immediately.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
-                  <button
-                    onClick={() => void startCamera()}
-                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#111311] font-semibold text-sm flex items-center gap-2 cursor-pointer transition"
-                  >
-                    <Camera className="w-4 h-4" />
-                    Enable Camera
-                  </button>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2.5 rounded-xl bg-[#222620] hover:bg-[#2C3129] border border-[#384035] text-[#E6E4DC] text-sm font-medium flex items-center gap-2 cursor-pointer transition"
-                  >
-                    <ImageUp className="w-4 h-4 text-amber-400" />
-                    Test with Photo
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* SVG Overlay: Workspace Zones + Motion Box + Detected Tool Boxes */}
-            {(isStreaming || previewUpload) && (
-              <svg
-                viewBox="0 0 1000 562.5"
-                preserveAspectRatio="none"
-                className="absolute inset-0 w-full h-full pointer-events-none"
-              >
-                {showZones &&
-                  zones.map((zone) => {
-                    const pts = zone.polygon
-                      .map((p) => `${(p.x * 1000).toFixed(1)},${(p.y * 562.5).toFixed(1)}`)
-                      .join(' ');
-                    const first = zone.polygon[0];
-                    return (
-                      <g key={zone.id}>
-                        <polygon
-                          points={pts}
-                          fill={zone.color}
-                          fillOpacity={0.12}
-                          stroke={zone.color}
-                          strokeWidth={2}
-                          strokeDasharray="6 4"
-                        />
-                        {first && (
-                          <text
-                            x={first.x * 1000 + 8}
-                            y={Math.max(22, first.y * 562.5 + 20)}
-                            fill={zone.color}
-                            fontSize="14"
-                            fontFamily="JetBrains Mono, monospace"
-                            fontWeight="600"
-                          >
-                            {zone.name}
-                          </text>
-                        )}
-                      </g>
-                    );
-                  })}
-
-                {changeBbox && (
-                  <rect
-                    x={changeBbox.x * 1000}
-                    y={changeBbox.y * 562.5}
-                    width={changeBbox.w * 1000}
-                    height={changeBbox.h * 562.5}
-                    fill="none"
-                    stroke="#38BDF8"
-                    strokeWidth={2}
-                    strokeDasharray="8 4"
-                  />
-                )}
-
-                {liveDetections.map((det, idx) => {
-                  if (!det.bbox) return null;
-                  const x = det.bbox.x * 1000;
-                  const y = det.bbox.y * 562.5;
-                  const w = det.bbox.w * 1000;
-                  const h = det.bbox.h * 562.5;
-                  return (
-                    <g key={`${det.toolName}-${idx}`}>
-                      <rect
-                        x={x}
-                        y={y}
-                        width={w}
-                        height={h}
-                        fill="#F59E0B"
-                        fillOpacity={0.14}
-                        stroke="#F59E0B"
-                        strokeWidth={3}
-                        rx={4}
-                      />
-                      <rect x={x} y={Math.max(0, y - 24)} width={Math.max(130, det.toolName.length * 10 + 54)} height={22} fill="#F59E0B" rx={3} />
-                      <text
-                        x={x + 6}
-                        y={Math.max(15, y - 8)}
-                        fill="#111311"
-                        fontSize="13"
-                        fontFamily="JetBrains Mono, monospace"
-                        fontWeight="700"
-                      >
-                        {det.toolName} {Math.round(det.confidence * 100)}%
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-            )}
-
-            {/* Analyzing Pill */}
-            <AnimatePresence>
-              {isAnalyzing && (
-                <motion.div
-                  initial={{ opacity: 0, y: -8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -8 }}
-                  className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-[#111311]/90 border border-amber-500/50 text-amber-300 font-mono text-xs flex items-center gap-2 backdrop-blur-sm"
-                >
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ANALYZING FRAME...
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          {/* Monitor Control Deck */}
-          <div className="p-4 border-t border-[#2C3229] bg-[#161915] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {!isStreaming ? (
-                <button
-                  onClick={() => void startCamera()}
-                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#111311] font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition"
-                >
-                  <Camera className="w-4 h-4" />
-                  Start Camera
-                </button>
-              ) : (
-                <>
-                  <button
-                    onClick={() => {
-                      if (!isWatching) detectorRef.current?.resetBaseline();
-                      setIsWatching((w) => !w);
-                    }}
-                    className={`px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition ${
-                      isWatching
-                        ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40'
-                        : 'bg-emerald-500 hover:bg-emerald-400 text-[#0B120D]'
-                    }`}
-                  >
-                    <Activity className="w-4 h-4" />
-                    {isWatching ? 'Stop Watching' : 'Start Auto-Watch'}
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setIsWatching(false);
-                      stopCamera();
-                    }}
-                    className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2B3028] border border-[#343B31] text-[#C8CBC2] text-xs flex items-center gap-1.5 cursor-pointer transition"
-                  >
-                    <CameraOff className="w-3.5 h-3.5" />
-                    Stop Cam
-                  </button>
-                </>
-              )}
-
-              <button
-                onClick={() => void handleManualSnapshot()}
-                disabled={isAnalyzing || (!isStreaming && !previewUpload)}
-                className="px-3.5 py-2 rounded-xl bg-[#222620] hover:bg-[#2D332B] disabled:opacity-40 border border-[#384035] text-[#F3F1EA] text-xs font-medium flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                Analyze Frame Now
-              </button>
-
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="px-3 py-2 rounded-xl bg-[#222620] hover:bg-[#2D332B] border border-[#343B31] text-[#C8CBC2] text-xs flex items-center gap-1.5 cursor-pointer transition"
-              >
-                <ImageUp className="w-3.5 h-3.5" />
-                Upload Photo
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleUploadFile}
-                className="hidden"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 font-mono text-[11px] text-[#9CA396]">
-              <Cpu className="w-3.5 h-3.5 text-amber-400" />
-              <span>
-                {settings.providerMode === 'local-trained'
-                  ? activeLocalModel
-                    ? `LOCAL: ${activeLocalModel.name}`
-                    : 'LOCAL: No model trained'
-                  : settings.providerMode === 'ollama'
-                    ? `OLLAMA: ${settings.ollamaModel}`
-                    : `${settings.providerMode.toUpperCase()}: ${settings.hfModel.split('/').pop()}`}
+                {latestScan ? `${latestScan.landmarks.length} LANDMARKS` : 'NOT SCANNED'}
               </span>
             </div>
+
+            <p className="text-xs text-[#5A5E56] mt-3 leading-relaxed line-clamp-3">
+              {latestScan
+                ? latestScan.spatialSummary
+                : 'Scan 2–4 angles of your workspace before working so Tool Buddy knows tables, doors, mats, and shelves.'}
+            </p>
           </div>
 
-          {/* Summary / Status / Errors */}
-          {(lastSummary || statusMessage || errorMsg || cameraError) && (
-            <div className="px-4 py-2.5 border-t border-[#262B23] bg-[#131612] text-xs space-y-1">
-              {lastSummary && (
-                <p className="text-[#E6E4DC]">
-                  <span className="font-mono text-amber-400 mr-2">OBSERVATION:</span>
-                  {lastSummary}
-                </p>
-              )}
-              {statusMessage && <p className="font-mono text-[11px] text-emerald-400/90">{statusMessage}</p>}
-              {(errorMsg || cameraError) && (
-                <p className="font-mono text-[11px] text-rose-400">{errorMsg || cameraError}</p>
-              )}
+          <div className="flex items-center justify-between pt-2 border-t border-[#ECEEE8]">
+            <span className="font-mono text-[10px] text-[#868B82]">
+              {latestScan ? formatRelativeTime(latestScan.createdAt) : 'Step 1 recommended'}
+            </span>
+            <button
+              onClick={() => onNavigate('scan')}
+              className="px-3.5 py-1.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold cursor-pointer transition"
+            >
+              {latestScan ? 'Rescan Room' : 'Scan Workspace'}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Watch & Checkpoint Deck Card */}
+        <div className="lg:col-span-3 bento-card p-5 flex flex-col justify-between gap-3">
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold text-[#161716]">Watch Controls</span>
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  isWatching && cameras.length > 0
+                    ? 'bg-[#D8F738] ring-4 ring-[#D8F738]/40'
+                    : 'bg-[#D0D3CB]'
+                }`}
+              />
             </div>
-          )}
+            <p className="text-xs text-[#6F736B] mt-1">
+              Auto-checkpoints every {settings.checkpointIntervalMin}m for Git-style diffing.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              onClick={async () => {
+                if (cameras.length === 0) {
+                  const cam = await onConnectWebcam();
+                  if (cam) setIsWatching(true);
+                } else {
+                  setIsWatching((w) => !w);
+                }
+              }}
+              className={`w-full py-2.5 rounded-full font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition ${
+                isWatching && cameras.length > 0
+                  ? 'bg-[#D8F738] hover:bg-[#cae92b] text-[#161716]'
+                  : 'bg-[#161716] hover:bg-[#2A2C2A] text-white'
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+              {isWatching && cameras.length > 0
+                ? 'Watching · Pause'
+                : cameras.length === 0
+                  ? 'Connect & Watch'
+                  : 'Start Auto-Watch'}
+            </button>
+
+            <button
+              onClick={() => void handleSaveAllCheckpoints()}
+              disabled={cameras.length === 0}
+              className="w-full py-2 rounded-full bg-[#F5F5F2] hover:bg-[#E7E9E3] disabled:opacity-40 text-[#161716] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition"
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              Save Diff Checkpoint
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* RIGHT 4 COLS: LIVE TOOL PLACEMENT TIMELINE */}
-      <div className="xl:col-span-4 flex flex-col gap-4">
-        <div className="instrument-card rounded-2xl flex flex-col h-full min-h-[520px] max-h-[760px]">
-          <div className="px-4 py-3 border-b border-[#2C3229] flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-[#F3F1EA]">
-                Live Sighting Timeline
+      {/* MAIN BODY: MULTI-CAM VIEWPORT (8 cols) + LIVE TIMELINE (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-8 space-y-4">
+          {/* Camera Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-bold text-[#161716]">
+                Connected Cameras ({cameras.length})
               </h2>
-              <p className="text-[11px] text-[#8E9688] font-mono">
-                {events.length} tracked placement{events.length === 1 ? '' : 's'}
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setShowManualForm((v) => !v)}
-                title="Manually log a tool location"
-                className="px-2.5 py-1.5 rounded-lg bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-xs text-amber-300 flex items-center gap-1 cursor-pointer"
+                onClick={() => setShowAddCam((v) => !v)}
+                className="px-3 py-1 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold flex items-center gap-1 cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Angle
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex items-center bg-white rounded-full p-1 border border-[#E2E4DE]">
+                <button
+                  onClick={() => setGridLayout('single')}
+                  title="Single focus"
+                  className={`p-1.5 rounded-full cursor-pointer transition ${
+                    gridLayout === 'single' ? 'bg-[#161716] text-white' : 'text-[#6F736B]'
+                  }`}
+                >
+                  <Square className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setGridLayout('split')}
+                  title="Split 2-cam"
+                  className={`p-1.5 rounded-full cursor-pointer transition ${
+                    gridLayout === 'split' ? 'bg-[#161716] text-white' : 'text-[#6F736B]'
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => setGridLayout('auto')}
+                  title="Auto multi-cam grid"
+                  className={`p-1.5 rounded-full cursor-pointer transition ${
+                    gridLayout === 'auto' ? 'bg-[#161716] text-white' : 'text-[#6F736B]'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <button
+                onClick={() => setShowZones((v) => !v)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold border flex items-center gap-1.5 cursor-pointer transition ${
+                  showZones
+                    ? 'bg-[#161716] text-white border-[#161716]'
+                    : 'bg-white text-[#5A5E56] border-[#E2E4DE]'
+                }`}
+              >
+                {showZones ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                Zones
+              </button>
+            </div>
+          </div>
+
+          {/* Add Camera Drawer */}
+          <AnimatePresence>
+            {showAddCam && (
+              <motion.div
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                className="bento-card p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#161716]">Connect Another Camera Angle</h3>
+                    <p className="text-xs text-[#6F736B]">
+                      Run multiple USB/built-in webcams simultaneously, link a phone/IP snapshot URL, or
+                      upload a bench photo.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowAddCam(false)}
+                    className="w-7 h-7 rounded-full bg-[#F5F5F2] flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* Option 1: USB / Built-in Webcam */}
+                  <div className="rounded-2xl bg-[#F7F7F4] border border-[#E6E8E2] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#161716]">
+                      <Video className="w-4 h-4" />
+                      USB / Built-in Webcam
+                    </div>
+                    <select
+                      value={selectedDevice}
+                      onChange={(e) => setSelectedDevice(e.target.value)}
+                      className="w-full bg-white border border-[#DCDFD8] rounded-xl px-2.5 py-2 text-xs text-[#161716]"
+                    >
+                      <option value="">Default available camera</option>
+                      {availableDevices.map((d) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      value={customCamLabel}
+                      onChange={(e) => setCustomCamLabel(e.target.value)}
+                      placeholder="Angle name (e.g. Door Table)"
+                      className="w-full bg-white border border-[#DCDFD8] rounded-xl px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      onClick={async () => {
+                        await onConnectWebcam(selectedDevice || undefined, customCamLabel || undefined);
+                        setCustomCamLabel('');
+                        setShowAddCam(false);
+                      }}
+                      className="w-full py-2 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Connect Webcam
+                    </button>
+                  </div>
+
+                  {/* Option 2: Phone / IP Camera URL */}
+                  <div className="rounded-2xl bg-[#F7F7F4] border border-[#E6E8E2] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#161716]">
+                      <Globe className="w-4 h-4" />
+                      Phone / IP Camera Feed
+                    </div>
+                    <input
+                      value={ipCamUrl}
+                      onChange={(e) => setIpCamUrl(e.target.value)}
+                      placeholder="http://192.168.1.50:8080/video"
+                      className="w-full bg-white border border-[#DCDFD8] rounded-xl px-2.5 py-2 text-xs font-mono"
+                    />
+                    <input
+                      value={ipCamLabel}
+                      onChange={(e) => setIpCamLabel(e.target.value)}
+                      placeholder="Angle name (e.g. Phone Overhead)"
+                      className="w-full bg-white border border-[#DCDFD8] rounded-xl px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!ipCamUrl.trim()) return;
+                        onAddNetworkCamera(ipCamUrl, ipCamLabel || 'Phone Camera');
+                        setIpCamUrl('');
+                        setIpCamLabel('');
+                        setShowAddCam(false);
+                      }}
+                      disabled={!ipCamUrl.trim()}
+                      className="w-full py-2 rounded-full bg-[#161716] hover:bg-[#2B2D2B] disabled:opacity-35 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Add Network Cam
+                    </button>
+                  </div>
+
+                  {/* Option 3: Upload Photo Feed */}
+                  <div className="rounded-2xl bg-[#F7F7F4] border border-[#E6E8E2] p-3.5 flex flex-col justify-between gap-2.5">
+                    <div>
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#161716]">
+                        <ImageUp className="w-4 h-4" />
+                        Test with Photo Feed
+                      </div>
+                      <p className="text-[11px] text-[#6F736B] mt-1.5 leading-relaxed">
+                        Upload any bench photo to simulate a camera angle, run VLM analysis, or save diff
+                        checkpoints.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full py-2 rounded-full bg-white border border-[#161716] hover:bg-[#161716] hover:text-white text-[#161716] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Choose Image
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoUpload}
+            className="hidden"
+          />
+
+          {/* Status / Error Toast */}
+          {(statusBanner || errorBanner || cameraError) && (
+            <div
+              className={`rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between gap-2 ${
+                errorBanner || cameraError
+                  ? 'bg-[#FBEAE8] text-rose-900 border border-rose-200'
+                  : 'bg-[#E7F4E8] text-emerald-950 border border-emerald-200'
+              }`}
+            >
+              <span>{errorBanner || cameraError || statusBanner}</span>
+              <button
+                onClick={() => {
+                  setStatusBanner(null);
+                  setErrorBanner(null);
+                }}
+                className="opacity-60 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Multi-Camera Bento Grid */}
+          {cameras.length === 0 ? (
+            <div className="bento-dashed p-10 text-center flex flex-col items-center justify-center min-h-[340px]">
+              <div className="w-14 h-14 rounded-2xl bg-[#161716] text-[#D8F738] flex items-center justify-center mb-4">
+                <Camera className="w-6 h-6" />
+              </div>
+              <h3 className="text-lg font-bold text-[#161716]">Connect your first camera</h3>
+              <p className="text-xs text-[#6F736B] max-w-md mt-1.5 leading-relaxed">
+                Start your webcam to watch your bench, connect a second USB/phone camera for side tables,
+                or upload a photo to test immediately.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 mt-5">
+                <button
+                  onClick={() => void onConnectWebcam()}
+                  className="px-5 py-2.5 rounded-full bg-[#161716] hover:bg-[#2B2D2B] text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition"
+                >
+                  <Camera className="w-4 h-4 text-[#D8F738]" />
+                  Enable Primary Camera
+                </button>
+                <button
+                  onClick={() => setShowAddCam(true)}
+                  className="px-4 py-2.5 rounded-full bg-white border border-[#DCDFD8] hover:border-[#161716] text-[#161716] text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add IP Cam / Photo
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className={`grid ${gridColsClass} gap-4`}>
+              {cameras.map((cam) => (
+                <CameraFeedTile
+                  key={cam.id}
+                  cam={cam}
+                  isWatching={isWatching}
+                  showZones={showZones}
+                  zones={zones}
+                  settings={settings}
+                  isBusy={!!busyCameras[cam.id]}
+                  detections={detectionsByCam[cam.id] ?? []}
+                  onAnalyze={handleAnalyzeCameraFrame}
+                  onCheckpoint={handleSaveCheckpoint}
+                  onRename={onRenameCamera}
+                  onDisconnect={onDisconnectCamera}
+                  registerCaptureFn={registerCaptureFn}
+                />
+              ))}
+
+              {/* Signature iDraft Dashed "+ Add Camera Angle" Slot */}
+              <button
+                onClick={() => setShowAddCam(true)}
+                className="bento-dashed min-h-[200px] flex flex-col items-center justify-center gap-2 text-[#5A5E56] hover:text-[#161716] hover:border-[#161716] cursor-pointer transition p-6"
+              >
+                <div className="w-10 h-10 rounded-full bg-white border border-[#DCDFD8] flex items-center justify-center">
+                  <Plus className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-bold">Connect another camera angle</span>
+                <span className="text-[11px] text-[#868B82]">USB webcam, phone IP cam, or photo</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT 4 COLS: LIVE SIGHTINGS STREAM */}
+        <div className="xl:col-span-4">
+          <div className="bento-card flex flex-col h-full min-h-[480px] max-h-[760px] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#ECEEE8] flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-[#161716]">Recent Placements</h2>
+                <p className="font-mono text-[11px] text-[#868B82]">
+                  {events.length} logged event{events.length === 1 ? '' : 's'}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowManualLog((v) => !v)}
+                className="px-3 py-1.5 rounded-full bg-[#F5F5F2] hover:bg-[#161716] hover:text-white text-[#161716] text-xs font-semibold flex items-center gap-1 cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Log
               </button>
-              <button
-                onClick={() => void onRefreshAll()}
-                title="Refresh feed"
-                className="p-1.5 rounded-lg bg-[#222620] hover:bg-[#2C3229] border border-[#343B31] text-[#9CA396] hover:text-[#F3F1EA] cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
             </div>
-          </div>
 
-          <AnimatePresence>
-            {showManualForm && (
-              <motion.form
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                onSubmit={handleManualLog}
-                className="px-4 py-3 border-b border-[#2C3229] bg-[#1D211B] space-y-2 overflow-hidden"
-              >
-                <input
-                  value={manualTool}
-                  onChange={(e) => setManualTool(e.target.value)}
-                  placeholder="Tool name (e.g. Tweezers)"
-                  className="w-full bg-[#131612] border border-[#333A30] rounded-lg px-3 py-1.5 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
-                />
-                <input
-                  value={manualLocation}
-                  onChange={(e) => setManualLocation(e.target.value)}
-                  placeholder="Where is it? (e.g. beside the brown table beside the door)"
-                  className="w-full bg-[#131612] border border-[#333A30] rounded-lg px-3 py-1.5 text-xs text-[#F3F1EA] focus:outline-none focus:border-amber-500"
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowManualForm(false)}
-                    className="px-2.5 py-1 text-xs text-[#9CA396] hover:text-white cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#111311] text-xs font-semibold cursor-pointer"
-                  >
-                    Save Location
-                  </button>
+            <AnimatePresence>
+              {showManualLog && (
+                <motion.form
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  onSubmit={handleManualLogSubmit}
+                  className="px-5 py-3.5 border-b border-[#ECEEE8] bg-[#F7F7F4] space-y-2 overflow-hidden"
+                >
+                  <input
+                    value={manualTool}
+                    onChange={(e) => setManualTool(e.target.value)}
+                    placeholder="Tool (e.g. Tweezers)"
+                    className="w-full bg-white border border-[#DCDFD8] rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#161716]"
+                  />
+                  <input
+                    value={manualLocation}
+                    onChange={(e) => setManualLocation(e.target.value)}
+                    placeholder="Location (e.g. beside the brown table beside the door)"
+                    className="w-full bg-white border border-[#DCDFD8] rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-[#161716]"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualLog(false)}
+                      className="text-xs text-[#6F736B] px-2 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-3.5 py-1.5 rounded-full bg-[#161716] text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </motion.form>
+              )}
+            </AnimatePresence>
+
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+              {events.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-5 py-12">
+                  <div className="w-11 h-11 rounded-2xl bg-[#F5F5F2] flex items-center justify-center mb-3">
+                    <MapPin className="w-5 h-5 text-[#868B82]" />
+                  </div>
+                  <p className="text-sm font-semibold text-[#161716]">No sightings yet</p>
+                  <p className="text-xs text-[#868B82] mt-1">
+                    Connect a camera and click Scan, or click <strong>+ Log</strong> to add your first
+                    placement.
+                  </p>
                 </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-            {events.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-4 py-12">
-                <MapPin className="w-7 h-7 text-[#4E574A] mb-2.5" />
-                <p className="text-sm font-medium text-[#C8CBC2]">No tool sightings logged yet</p>
-                <p className="text-xs text-[#889082] mt-1">
-                  Start Auto-Watch, analyze a camera frame, or click <strong>+ Log</strong> to add your
-                  first tool placement.
-                </p>
-              </div>
-            ) : (
-              events.map((ev) => {
-                const badge = ACTION_BADGE[ev.action] ?? ACTION_BADGE.spotted;
-                return (
-                  <motion.div
-                    key={ev.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="rounded-xl border border-[#2C3229] bg-[#151814] p-2.5 hover:border-[#3E473A] transition group"
-                  >
-                    <div className="flex gap-2.5">
-                      {ev.snapshotUrl && (
-                        <img
-                          src={ev.snapshotUrl}
-                          alt={ev.toolName}
-                          className="w-16 h-12 rounded-lg object-cover border border-[#30362D] shrink-0 bg-black"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="font-display text-sm font-semibold text-[#F3F1EA] truncate">
-                            {ev.toolName}
-                          </span>
-                          <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded border ${badge.cls}`}>
-                            {badge.label}
-                          </span>
-                        </div>
-                        <p className="text-xs text-[#C8CBC2] mt-0.5 leading-snug">
-                          {ev.locationDescription}
-                        </p>
-                        <div className="flex items-center justify-between mt-1.5 font-mono text-[10px] text-[#848C7E]">
-                          <span>
-                            {formatRelativeTime(ev.createdAt)} · {ev.source.toUpperCase()} ·{' '}
-                            {Math.round(ev.confidence * 100)}%
-                          </span>
-                          <button
-                            onClick={async () => {
-                              await api.deleteEvent(ev.id);
-                              await onRefreshAll();
-                            }}
-                            className="opacity-0 group-hover:opacity-100 text-rose-400/80 hover:text-rose-300 cursor-pointer transition"
-                            title="Delete entry"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
+              ) : (
+                events.map((ev) => {
+                  const pill = ACTION_PILL[ev.action] ?? ACTION_PILL.spotted;
+                  return (
+                    <div
+                      key={ev.id}
+                      className="rounded-2xl border border-[#ECEEE8] bg-[#FAFAF8] hover:bg-white hover:border-[#D4D7CF] p-3 transition group"
+                    >
+                      <div className="flex gap-3">
+                        {ev.snapshotUrl && (
+                          <img
+                            src={ev.snapshotUrl}
+                            alt={ev.toolName}
+                            className="w-16 h-12 rounded-xl object-cover border border-[#E2E4DE] shrink-0"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-bold text-[#161716] truncate">
+                              {ev.toolName}
+                            </span>
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${pill.cls}`}>
+                              {pill.label}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#555952] mt-0.5 leading-snug">
+                            {ev.locationDescription}
+                          </p>
+                          <div className="flex items-center justify-between mt-1.5 font-mono text-[10px] text-[#8E9289]">
+                            <span>
+                              {formatRelativeTime(ev.createdAt)} · {ev.source}
+                            </span>
+                            <button
+                              onClick={async () => {
+                                await api.deleteEvent(ev.id);
+                                await onRefreshAll();
+                              }}
+                              className="opacity-0 group-hover:opacity-100 text-rose-500 cursor-pointer transition"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </motion.div>
-                );
-              })
-            )}
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       </div>
