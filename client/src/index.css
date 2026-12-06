@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-canvas: #111311;
+    --bg-panel: #191c18;
+    --bg-recessed: #222620;
+    --border-hairline: #30352d;
+    --accent-amber: #f59e0b;
+    --accent-orange: #ea580c;
+    --accent-phosphor: #4ade80;
+    --text-primary: #f3f1ea;
+    --text-muted: #9ca396;
+  }
+
+  body {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    background-image:
+      radial-gradient(circle at 12% 0%, rgba(245, 158, 11, 0.06), transparent 42%),
+      radial-gradient(circle at 88% 12%, rgba(74, 222, 128, 0.04), transparent 36%);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Space Grotesk', sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+.bench-grid {
+  background-image:
+    linear-gradient(to right, rgba(243, 241, 234, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(243, 241, 234, 0.035) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.instrument-card {
+  background: linear-gradient(180deg, rgba(28, 31, 27, 0.94) 0%, rgba(21, 24, 20, 0.98) 100%);
+  border: 1px solid #2e342b;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #141713;
+}
+::-webkit-scrollbar-thumb {
+  background: #333a30;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #4b5547;
+}

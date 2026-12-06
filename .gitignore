@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.local
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/snapshots/*
+!data/snapshots/.gitkeep
+data/models/*
+!data/models/.gitkeep
+*.log
+.DS_Store
