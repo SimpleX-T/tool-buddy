@@ -64,6 +64,7 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
   const [zoneName, setZoneName] = useState('');
   const [zoneNote, setZoneNote] = useState('');
   const [savingZone, setSavingZone] = useState(false);
+  const [step, setStep] = useState<'scan' | 'zones'>('scan');
 
   const baselineImageUrl = scans[0]?.frames[0]?.imageUrl ?? null;
 
@@ -172,8 +173,36 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 max-w-5xl">
+      {/* Focused 2-Step Sub-Switch */}
+      <div className="inline-flex items-center bg-white rounded-full p-1 border border-[#E2E4DE]">
+        <button
+          onClick={() => setStep('scan')}
+          className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+            step === 'scan' ? 'bg-[#161716] text-white' : 'text-[#6F736B] hover:text-[#161716]'
+          }`}
+        >
+          1. Scan Room
+        </button>
+        <button
+          onClick={() => setStep('zones')}
+          className={`px-4 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            step === 'zones' ? 'bg-[#161716] text-white' : 'text-[#6F736B] hover:text-[#161716]'
+          }`}
+        >
+          2. Draw Zones
+          <span
+            className={`font-mono text-[10px] px-1.5 rounded-full ${
+              step === 'zones' ? 'bg-white/20 text-[#D8F738]' : 'bg-[#F0F1EC] text-[#5A5E56]'
+            }`}
+          >
+            {zones.length}
+          </span>
+        </button>
+      </div>
+
       {/* SECTION 1: PRE-WORK MULTI-ANGLE WORKSPACE SCANNER */}
+      {step === 'scan' && (
       <div className="bento-card p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-[#ECEEE8]">
           <div>
@@ -490,8 +519,10 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* SECTION 2: POLYGON ZONE MAPPER */}
+      {step === 'zones' && (
       <div className="bento-card p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#ECEEE8]">
           <div>
@@ -671,6 +702,7 @@ export const WorkspaceScanner: React.FC<WorkspaceScannerProps> = ({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

@@ -77,6 +77,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
 
   const [testPredictions, setTestPredictions] = useState<LocalPrediction[]>([]);
   const [isTesting, setIsTesting] = useState(false);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const effectiveTarget = useMemo(() => {
     if (selectedTarget) return selectedTarget;
@@ -224,10 +225,41 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-      {/* COL 1: DATASET CLASSES */}
-      <div className="xl:col-span-3">
-        <div className="bento-card p-4 space-y-4">
+    <div className="space-y-5 max-w-4xl">
+      {/* Clean 3-Step Guided Wizard Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center bg-white rounded-full p-1 border border-[#E2E4DE]">
+          {[
+            { id: 1 as const, label: `1. Pick Tools (${tools.length})` },
+            { id: 2 as const, label: `2. Capture Photos (${samples.length})` },
+            { id: 3 as const, label: `3. Train & Test` },
+          ].map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setStep(s.id)}
+              className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+                step === s.id ? 'bg-[#161716] text-white' : 'text-[#6F736B] hover:text-[#161716]'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {step < 3 && (
+          <button
+            onClick={() => setStep((s) => (s === 1 ? 2 : 3))}
+            className="px-4 py-2 rounded-full bg-[#161716] text-white text-xs font-bold cursor-pointer"
+          >
+            Next Step →
+          </button>
+        )}
+      </div>
+
+      {/* STEP 1: DATASET CLASSES */}
+      {step === 1 && (
+      <div className="max-w-2xl">
+        <div className="bento-card p-6 space-y-4">
           <div>
             <h2 className="text-sm font-extrabold text-[#161716] flex items-center gap-2">
               <Wrench className="w-4 h-4" />
@@ -332,10 +364,34 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
           </div>
         </div>
       </div>
+      )}
 
-      {/* COL 2: LIVE CAPTURE STAGE */}
-      <div className="xl:col-span-5">
-        <div className="bento-card p-5 space-y-4">
+      {/* STEP 2: LIVE CAPTURE STAGE */}
+      {step === 2 && (
+      <div>
+        <div className="bento-card p-6 space-y-4">
+          {/* Quick class selector chips */}
+          {tools.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-[#ECEEE8]">
+              {tools.map((t) => {
+                const cnt = samples.filter((s) => s.kind === 'tool' && s.targetId === t.id).length;
+                const sel = effectiveTarget?.kind === 'tool' && effectiveTarget.id === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setSelectedTarget({ kind: 'tool', id: t.id, name: t.name })}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition ${
+                      sel
+                        ? 'bg-[#161716] text-white'
+                        : 'bg-[#F5F5F2] text-[#4A4E47] hover:bg-[#E7E9E3]'
+                    }`}
+                  >
+                    {t.name} ({cnt})
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="font-mono text-[10px] uppercase tracking-wider text-[#6F736B]">
@@ -501,9 +557,11 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
           </div>
         </div>
       </div>
+      )}
 
-      {/* COL 3: NEURAL TRAINER & SAVED MODELS */}
-      <div className="xl:col-span-4 space-y-4">
+      {/* STEP 3: NEURAL TRAINER & SAVED MODELS */}
+      {step === 3 && (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <div className="bento-obsidian p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold flex items-center gap-2">
@@ -695,6 +753,7 @@ export const TrainStudio: React.FC<TrainStudioProps> = ({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

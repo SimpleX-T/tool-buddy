@@ -87,6 +87,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [section, setSection] = useState<'ai' | 'watch' | 'storage'>('ai');
 
   const [hfTesting, setHfTesting] = useState(false);
   const [hfTestResult, setHfTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -195,9 +196,30 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   };
 
   return (
-    <form onSubmit={handleSave} className="space-y-5 max-w-5xl">
+    <form onSubmit={handleSave} className="space-y-5 max-w-4xl">
+      {/* Focused 3-Tab Settings Switch */}
+      <div className="inline-flex items-center bg-white rounded-full p-1 border border-[#E2E4DE]">
+        {[
+          { id: 'ai' as const, label: 'AI Provider' },
+          { id: 'watch' as const, label: 'Watch & Diff' },
+          { id: 'storage' as const, label: 'Database' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSection(t.id)}
+            className={`px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer transition ${
+              section === t.id ? 'bg-[#161716] text-white' : 'text-[#6F736B] hover:text-[#161716]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {/* Storage Card */}
-      <div className="bento-obsidian p-5 flex flex-wrap items-center justify-between gap-4">
+      {section === 'storage' && (
+      <div className="bento-obsidian p-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-2xl bg-[#D8F738] text-[#161716] flex items-center justify-center shrink-0">
             <Database className="w-5 h-5" />
@@ -229,8 +251,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Mode Switcher */}
+      {section === 'ai' && (
+      <>
       <div className="bento-card p-5 space-y-3">
         <h2 className="text-base font-extrabold text-[#161716]">Vision &amp; Recall Engine</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -275,6 +300,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       </div>
 
       {/* Hugging Face Config */}
+      {(providerMode === 'hybrid' || providerMode === 'huggingface') && (
       <div className="bento-card p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -359,8 +385,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Ollama Local Server */}
+      {providerMode === 'ollama' && (
       <div className="bento-card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Server className="w-4 h-4 text-[#161716]" />
@@ -431,8 +459,12 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         </div>
       </div>
+      )}
+      </>
+      )}
 
       {/* Watch & Diff Interval Tuning */}
+      {section === 'watch' && (
       <div className="bento-card p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-[#161716]" />
@@ -522,6 +554,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           Read recall answers aloud automatically (hands-free mode)
         </label>
       </div>
+      )}
 
       <div className="flex items-center gap-3">
         <button

@@ -16,7 +16,7 @@ import {
 interface WalkthroughModalProps {
   open: boolean;
   onClose: () => void;
-  onJumpTo: (tab: 'watch' | 'diff' | 'scan' | 'train' | 'ledger' | 'settings') => void;
+  onJumpTo: (tab: 'ask' | 'watch' | 'diff' | 'scan' | 'train' | 'settings') => void;
 }
 
 const STEPS = [
@@ -129,8 +129,8 @@ const STEPS = [
     tag: 'INSTANT RECALL',
     title: 'Just ask whenever you lose a tool',
     body: 'Type or click the microphone in the top bar anytime: "Where did I put my tweezers?" Tool Buddy replies in plain English and shows the exact cropped snapshot with a highlight box.',
-    targetTab: 'ledger' as const,
-    ctaLabel: 'View Tool Ledger',
+    targetTab: 'ask' as const,
+    ctaLabel: 'Open Ask & Find',
     icon: Search,
     tint: 'bg-[#EFEAF8]',
     visual: (
